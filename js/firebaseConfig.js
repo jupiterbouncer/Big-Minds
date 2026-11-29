@@ -3,7 +3,7 @@
  * Big Minds cloud configuration
  *
  * Firebase Web API keys are designed to be public (they identify
- * the project; access control is enforced by Firestore Security Rules).
+ * the project. Service-specific Firebase rules enforce access).
  */
 
 window.FIREBASE_CONFIG = {

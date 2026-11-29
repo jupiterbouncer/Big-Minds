@@ -21,7 +21,6 @@
 
     init() {
       this.resolveRouteFromUrl();
-
       if (!this.currentModule) {
         this.renderModuleSelectorFallback();
         return;
@@ -61,7 +60,6 @@
       if (!this.currentModule) {
         return;
       }
-
       const validStage = this.stages.find((s) => s.id === stageParam);
       if (validStage) {
         this.currentStageId = validStage.id;
@@ -80,6 +78,7 @@
       const slug = this.currentModule.slug;
       const existing = session.moduleProgress?.[slug] || {};
       return {
+        ...existing,
         completedStages: Array.isArray(existing.completedStages) ? existing.completedStages : [],
         quizAnswers: (existing.quizAnswers && typeof existing.quizAnswers === 'object') ? existing.quizAnswers : {},
         reflectionNote: existing.reflectionNote || '',
@@ -100,7 +99,6 @@
         ...(session.moduleProgress || {}),
         [slug]: nextModuleState
       };
-
       const updatedSession = window.BigMindsSession.save({ moduleProgress });
       this.checkModuleBadgeUnlock(updatedSession, nextModuleState);
       return nextModuleState;
@@ -114,7 +112,7 @@
       }
 
       // Check if all 5 areas have at least one badge or significant progress
-      const allModuleBadges = this.modules.map((m) => m.badgeId);
+      const allModuleBadges = ['web-architect', 'design-innovator', 'money-smart', 'public-speaker', 'future-entrepreneur'];
       const latest = window.BigMindsSession.get();
       const unlocked = latest.unlockedBadges || [];
       if (allModuleBadges.every((b) => unlocked.includes(b))) {
@@ -184,14 +182,14 @@
           <div class="text-4xl">🧭</div>
           <h1 class="text-2xl font-black text-[#1E1B4B] font-heading">Choose a Mentorship Module</h1>
           <p class="text-sm text-slate-600 font-medium">
-            Select any of the five Big Minds learning environments below to begin exploring.
+            ${new URLSearchParams(location.search).has('area') ? 'This mentorship area is currently unavailable.' : ''} Choose an available area to begin exploring.
           </p>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left pt-2">
             ${this.modules.map((m) => `
               <a href="module.html?area=${m.slug}" class="flex items-center gap-3 p-3.5 rounded-2xl border-2 border-[#1E1B4B] bg-[#FDFBF7] hover:bg-amber-100 shadow-[3px_3px_0px_#1E1B4B] transition-all">
-                <span class="text-2xl">${m.icon}</span>
+                <span class="text-2xl">${this.escapeHtml(m.icon)}</span>
                 <div>
-                  <div class="text-sm font-black text-[#1E1B4B]">${m.title}</div>
+                  <div class="text-sm font-black text-[#1E1B4B]">${this.escapeHtml(m.title)}</div>
                   <div class="text-[11px] font-bold text-slate-500">6 learning stages →</div>
                 </div>
               </a>
@@ -222,7 +220,7 @@
             </a>
             <div class="flex items-center gap-2">
               <span class="px-2.5 py-1 rounded-full border border-[#1E1B4B] ${mod.theme.badgeBg} ${mod.theme.badgeText} font-black text-[11px]">
-                ⏱️ ${mod.estimatedDuration}
+                ${mod.estimatedDuration ? '⏱️ ' + this.escapeHtml(mod.estimatedDuration) : 'Six learning stages'}
               </span>
               <a href="explore.html?interest=${encodeURIComponent(mod.interestTag)}" class="px-2.5 py-1 rounded-full border border-slate-300 bg-[#FDFBF7] hover:bg-slate-100 text-slate-700 font-bold text-[11px]">
                 🧭 Pathway Map
@@ -234,16 +232,16 @@
             <div class="lg:col-span-8 space-y-3">
               <div class="flex items-start sm:items-center gap-3.5">
                 <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl ${mod.theme.badgeBg} border-2 border-[#1E1B4B] flex items-center justify-center text-3xl shadow-[3px_3px_0px_#1E1B4B] shrink-0">
-                  ${mod.icon}
+                  ${this.escapeHtml(mod.icon)}
                 </div>
                 <div>
                   <span class="text-[11px] font-black uppercase tracking-wider text-slate-500">Mentorship Module</span>
-                  <h1 class="text-2xl sm:text-3xl font-black text-[#1E1B4B] font-heading leading-tight">${mod.title}</h1>
+                  <h1 class="text-2xl sm:text-3xl font-black text-[#1E1B4B] font-heading leading-tight">${this.escapeHtml(mod.title)}</h1>
                 </div>
               </div>
 
               <p class="text-sm sm:text-base text-slate-700 font-medium leading-relaxed">
-                ${mod.summary}
+                ${this.escapeHtml(mod.summary)}
               </p>
 
               <div class="pt-1">
@@ -252,7 +250,7 @@
                   ${mod.outcomes.map((outcome) => `
                     <li class="bg-[#FDFBF7] border border-slate-300 rounded-xl p-2.5 text-xs font-semibold text-slate-700 flex items-start gap-1.5">
                       <span class="text-emerald-600 font-black shrink-0">✓</span>
-                      <span>${outcome}</span>
+                      <span>${this.escapeHtml(outcome)}</span>
                     </li>
                   `).join('')}
                 </ul>
@@ -280,7 +278,7 @@
       `;
 
       document.getElementById('modulePrimaryActionBtn')?.addEventListener('click', () => {
-        this.navigateToStage(doneCount > 0 ? nextStage.id : 'discover');
+        this.navigateToStage(doneCount > 0 ? nextStage.id : this.stages[0].id);
       });
     }
 
@@ -293,7 +291,7 @@
 
       container.innerHTML = `
         <!-- Desktop / Tablet Horizontal Grid Navigation -->
-        <nav class="hidden md:grid grid-cols-6 gap-2" aria-label="Module learning stages">
+        <nav class="bm-stage-navigation grid-cols-6 gap-2" aria-label="Module learning stages">
           ${this.stages.map((stage) => {
             const isActive = stage.id === this.currentStageId;
             const isDone = state.completedStages.includes(stage.id);
@@ -383,6 +381,7 @@
 
       // Bind stage-specific interactive widgets after DOM injection
       if (this.currentStageId === 'watch') this.bindWatchInteractions();
+      if (this.currentStageId === 'learn') this.bindResourceInteractions(card);
       if (this.currentStageId === 'practise') this.bindPractiseSandbox(mod);
       if (this.currentStageId === 'reflect') this.bindReflectInteractions(mod);
     }
@@ -494,10 +493,10 @@
               Loading video player...
             </div>
             <iframe
-              src="${vid.url}"
-              title="${vid.title}"
+              src="${this.escapeHtml(vid.url)}"
+              title="${this.escapeHtml(vid.title)}"
               class="relative w-full h-full z-10"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture"
               allowfullscreen
               data-video-frame="${vid.id}">
             </iframe>
@@ -508,11 +507,12 @@
       if (vid.type === 'local' && vid.url) {
         return `
           <div class="rounded-2xl overflow-hidden border-2 border-[#1E1B4B] bg-slate-900">
-            <video controls preload="metadata" class="w-full max-h-[420px]" data-local-video="${vid.id}">
-              <source src="${vid.url}" type="video/mp4" />
+            <video controls playsinline preload="none" src="${this.escapeHtml(vid.url)}" aria-label="${this.escapeHtml(vid.title)}" class="learn-video" data-local-video="${this.escapeHtml(vid.id)}">
               Your browser does not support video playback.
             </video>
-            <div class="hidden p-4 bg-rose-50 text-rose-900 text-xs font-bold" data-video-error="${vid.id}">
+            ${vid.sourceUrl && /^https:\/\//.test(vid.sourceUrl) ? `<a class="block bg-white p-3 underline" href="${this.escapeHtml(vid.sourceUrl)}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a>` : ''}
+
+            <div class="hidden p-4 bg-rose-50 text-rose-900 text-xs font-bold" role="status" data-video-error="${this.escapeHtml(vid.id)}">
               ⚠️ Could not load this video right now. Try refreshing or continue to the Learn section.
             </div>
           </div>
@@ -522,7 +522,7 @@
       return `
         <div class="rounded-2xl border-2 border-dashed border-[#1E1B4B] bg-white p-5 sm:p-6 text-center space-y-2.5">
           <div class="text-3xl">🎬</div>
-          <div class="text-sm font-black text-[#1E1B4B]">Video Lesson Preparing for Upload</div>
+          <div class="text-sm font-black text-[#1E1B4B]">Video not available yet</div>
           <p class="text-xs text-slate-600 font-medium max-w-lg mx-auto leading-relaxed">
             ${vid.statusNote || 'This short video walkthrough has not been uploaded yet. You do not need to wait—head straight into Learn or Practise!'}
           </p>
@@ -542,9 +542,8 @@
       });
 
       document.querySelectorAll('[data-local-video]').forEach((videoEl) => {
-        const vidId = videoEl.getAttribute('data-local-video');
         videoEl.addEventListener('error', () => {
-          const errBox = document.querySelector(`[data-video-error="${vidId}"]`);
+          const errBox = videoEl.parentElement.querySelector('[data-video-error]');
           if (errBox) errBox.classList.remove('hidden');
         });
       });
@@ -581,41 +580,92 @@
           <div class="pt-2 space-y-3">
             <h3 class="text-sm font-black uppercase tracking-wider text-indigo-800">📑 Presentations &amp; Downloadable Materials</h3>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              ${l.resources.map((res) => {
-                const isReady = res.status === 'ready' && res.url;
-                return `
-                  <div class="bg-white rounded-2xl border-2 border-[#1E1B4B] p-4 flex flex-col justify-between gap-3">
-                    <div>
-                      <div class="flex items-center justify-between gap-2 mb-1.5">
-                        <span class="text-[10px] font-black uppercase bg-indigo-100 text-[#1E1B4B] px-2 py-0.5 rounded border border-[#1E1B4B]">
-                          ${res.format}
-                        </span>
-                        <span class="text-[10px] font-bold ${isReady ? 'text-emerald-700' : 'text-slate-500'}">
-                          ${isReady ? '✓ Ready to download' : 'Preparing file'}
-                        </span>
-                      </div>
-                      <h4 class="text-sm font-black text-[#1E1B4B]">${res.title}</h4>
-                      <p class="text-xs text-slate-600 font-medium mt-1">${res.description}</p>
-                    </div>
-                    ${isReady ? `
-                      <div class="flex gap-2">
-                        <a href="${res.url}" target="_blank" rel="noopener noreferrer" download
-                          class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-amber-300 hover:bg-amber-400 text-[#1E1B4B] font-black text-xs border-2 border-[#1E1B4B]">
-                          📥 Download ${res.format}
-                        </a>
-                      </div>
-                    ` : `
-                      <div class="text-[11px] font-bold text-slate-500 bg-slate-50 border border-dashed border-slate-300 rounded-xl px-3 py-2">
-                        Slide deck / handout link will appear here once uploaded by programme coordinators.
-                      </div>
-                    `}
-                  </div>
-                `;
-              }).join('')}
+              ${l.resources.map((resource, index) => this.renderResourceCard(resource, mod.slug + '-resource-' + (index + 1))).join('')}
             </div>
           </div>
         </div>
       `;
+    }
+
+    renderResourceCard(resource, fallbackId) {
+      const esc = value => this.escapeHtml(value);
+      const ready = resource.status === 'ready' && resource.url;
+      const format = resource.format.toUpperCase();
+      const image = ['PNG','JPG','JPEG','WEBP'].includes(format);
+      const preview = resource.previewUrl || ((format === 'PDF' || image) ? resource.url : '');
+      const filename = ready ? decodeURIComponent(resource.url.split('/').pop()) : '';
+      return `
+        <article class="learn-area" data-resource-id="${esc(resource.id || fallbackId)}">
+          <div class="learn-metadata">${esc(format)}</div>
+          <h4 class="learn-label">${esc(resource.title)}</h4>
+          <p>${esc(resource.description)}</p>
+          ${ready ? `
+            <p class="learn-filename">${esc(filename)}</p>
+            <div class="learn-actions">
+              <a class="learn-button" href="${esc(resource.url)}" download="${esc(filename)}" data-resource-download>Download ${esc(format)}</a>
+            </div>
+            ${preview ? `
+              <details data-resource-preview="${esc(preview)}" data-preview-kind="${image ? 'image' : 'pdf'}"
+                data-preview-title="${esc(resource.alt || resource.title)}">
+                <summary>Preview ${image ? 'image' : 'PDF'}</summary>
+                <div class="learn-preview-mount"></div>
+                <a class="learn-link" href="${esc(preview)}" target="_blank" rel="noopener noreferrer">Open ${image ? 'image' : 'PDF'} in a new tab</a>
+              </details>` : ''}
+            <p role="status" class="learn-feedback" data-resource-status></p>
+          ` : '<p class="learn-metadata">This material is not available yet.</p>'}
+        </article>`;
+    }
+
+    bindResourceInteractions(card) {
+      const unavailable = 'This file could not be opened. Check your connection or try another resource.';
+      // Check only on demand. HEAD leaves large presentations and PDFs off the
+      // network until the student chooses to download or open a preview.
+      async function available(url) {
+        const response = await fetch(url, {method:'HEAD'});
+        return response.ok && !response.headers.get('content-type')?.includes('text/html');
+      }
+      for (const resource of card.querySelectorAll('[data-resource-id]')) {
+        const download = resource.querySelector('[data-resource-download]');
+        if (!download) continue;
+        const status = resource.querySelector('[data-resource-status]');
+        download.addEventListener('click', async event => {
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          status.textContent = 'Checking file…';
+          try {
+            if (!await available(download.href)) throw new Error('Unavailable file');
+            const link = document.createElement('a');
+            link.href = download.href;
+            link.download = download.download;
+            resource.append(link);
+            link.click();
+            link.remove();
+            status.textContent = '';
+          } catch { status.textContent = unavailable; }
+        });
+        const preview = resource.querySelector('[data-resource-preview]');
+        if (!preview) continue;
+        const mount = preview.querySelector('.learn-preview-mount');
+        preview.addEventListener('toggle', async () => {
+          if (!preview.open) { mount.replaceChildren(); return; }
+          status.textContent = 'Loading preview…';
+          try {
+            const src = preview.dataset.resourcePreview;
+            if (!await available(src)) throw new Error('Unavailable preview');
+            if (preview.open && preview.isConnected) {
+              const image = preview.dataset.previewKind === 'image';
+              const media = document.createElement(image ? 'img' : 'iframe');
+              if (image) media.alt = preview.dataset.previewTitle;
+              else media.title = preview.dataset.previewTitle + ' — PDF preview';
+              media.className = image ? 'learn-image' : 'learn-pdf-preview';
+              media.addEventListener('error', () => { status.textContent = unavailable; });
+              media.src = src;
+              mount.replaceChildren(media);
+            }
+            status.textContent = '';
+          } catch { status.textContent = unavailable; }
+        });
+      }
     }
 
     /* ─────────────────────────────────────────────────────────────
@@ -671,7 +721,7 @@
             <label for="practiceNoteInput" class="block text-xs font-black text-[#1E1B4B]">
               ${p.reflectionPrompt || 'Optional reflection on your challenge:'}
             </label>
-            <textarea id="practiceNoteInput" rows="2"
+            <textarea id="practiceNoteInput" rows="2" maxlength="2000"
               class="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#1E1B4B] text-xs sm:text-sm font-medium bg-[#FDFBF7] focus:outline-none focus:ring-2 focus:ring-indigo-500"
               placeholder="Write a quick note about what you built or practised...">${this.escapeHtml(state.practiceNote)}</textarea>
             <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1178,7 +1228,7 @@
                 Short Written Reflection
               </label>
               <p class="text-xs text-slate-600 font-medium mb-2">${r.writtenPrompt}</p>
-              <textarea id="reflectWrittenInput" rows="3"
+              <textarea id="reflectWrittenInput" rows="3" maxlength="2000"
                 class="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#1E1B4B] text-xs sm:text-sm font-medium bg-[#FDFBF7] focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 placeholder="Write a brief thought (no personal contact info needed)...">${this.escapeHtml(state.reflectionNote)}</textarea>
             </div>

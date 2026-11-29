@@ -16,6 +16,14 @@
   display: none !important;
 }
 
+.bm-stage-navigation, .bm-site-navigation { display: none; }
+@media (min-width: 768px) {
+  .bm-stage-navigation { display: grid; }
+}
+@media (min-width: 1024px) {
+  .bm-site-navigation { display: flex; }
+}
+
 body {
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   color: #0F172A;

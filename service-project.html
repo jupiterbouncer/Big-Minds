@@ -17,29 +17,29 @@
         <span class="auth-icon">🔐</span>
         <h2>Programme Administrator Access</h2>
         <p class="text-xs text-muted">
-          This area is restricted to Big Minds programme coordinators and facilitators. Enter the administrator passkey to manage curriculum, budget, and participant records.
+          This area is restricted to Big Minds programme coordinators and facilitators. Sign in with your coordinator account to manage learning materials, programme plans and participant records.
         </p>
       </div>
 
       <form id="admin-auth-form" class="auth-form margin-top-md">
         <div class="form-group">
-          <label for="admin-passkey-input" class="text-xs font-bold">Admin Passkey:</label>
+          <label for="admin-email-input">Coordinator email</label><input type="email" autocomplete="username" id="admin-email-input" class="form-control" required><label for="admin-passkey-input">Password</label>
           <input
             type="password"
             id="admin-passkey-input"
             class="form-control"
-            placeholder="Enter administrator passkey"
+            placeholder="Enter your password"
             required
             autocomplete="current-password"
           />
         </div>
         <div id="admin-auth-error" class="text-danger text-xs margin-top-xs hidden">
-          Incorrect passkey. Please verify and retry.
+          Unable to sign in with coordinator access.
         </div>
 
         <div class="form-actions margin-top-md flex-between">
           <a href="index.html" class="btn btn-secondary btn-sm">← Back to Big Minds</a>
-          <button type="submit" class="btn btn-primary">Unlock Dashboard</button>
+          <button type="submit" class="btn btn-primary">Sign in</button>
         </div>
       </form>
     </div>
@@ -71,7 +71,6 @@
         <button id="btn-import-trigger" class="btn btn-secondary">📤 Import Plan</button>
         <input type="file" id="import-file-input" accept=".json" style="display:none;">
         <button id="btn-print-plan" class="btn btn-primary">🖨️ Print Summary</button>
-        <button id="btn-change-passkey" class="btn btn-secondary btn-sm" title="Change Administrator Passkey">🔑 Change Passkey</button>
         <button id="btn-admin-lock" class="btn btn-outline btn-sm" title="Lock administration dashboard">🔒 Lock</button>
       </div>
     </div>
@@ -448,7 +447,7 @@
   <script src="js/firebaseSync.js"></script>
   <script src="js/plannerData.js"></script>
   <script src="js/surveysAndBadges.js"></script>
-  <script src="js/planner.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script><script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script><script src="js/planner.js"></script>
 
   <!-- PWA Service Worker Registration -->
   <script>

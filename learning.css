@@ -1,0 +1,80 @@
+.learn-grid {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+.learn-area, .learn-message {
+  border: 2px solid #1e1b4b;
+  border-radius: 1.25rem;
+  background: #fff;
+  color: #1e1b4b;
+  overflow-wrap: anywhere;
+}
+.learn-area {
+  display: flex;
+  flex-direction: column;
+  gap: .9rem;
+  padding: clamp(1rem, 3vw, 1.65rem);
+  box-shadow: 4px 4px 0 #1e1b4b;
+  min-width: 0;
+}
+.learn-area-heading, .learn-actions {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+}
+.learn-area-heading h2, .learn-area-heading h3 {
+  font-family: Lexend, sans-serif;
+  font-weight: 800;
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+.learn-area-icon {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  flex: none;
+  font-size: 1.6rem;
+  border: 2px solid #1e1b4b;
+  border-radius: .85rem;
+}
+.learn-area p, .learn-objectives { line-height: 1.6; }
+.learn-objectives { list-style: disc; padding-inline-start: 1.4rem; }
+.learn-area progress { width: 100%; height: .65rem; accent-color: #4338ca; }
+.learn-actions { flex-wrap: wrap; }
+.learn-area .learn-actions { margin-top: auto; }
+.learn-button, .learn-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+.learn-button {
+  background: #1e1b4b;
+  color: #fff;
+  border: 2px solid #1e1b4b;
+  border-radius: .75rem;
+  padding: .55rem .95rem;
+  text-decoration: none;
+  width: fit-content;
+}
+.learn-button:hover { background: #4338ca; }
+.learn-link { color: #3730a3; text-decoration: underline; text-underline-offset: .2em; }
+.learn-message { padding: 1rem; }
+.learn-message .learn-button { margin-top: .8rem; }
+.learn-count, .learn-metadata, .learn-label, .learn-match { font-size: .9rem; font-weight: 650; }
+.learn-match { color: #5c3e06; }
+[data-resource-preview] summary { padding: .6rem 0; cursor: pointer; font-weight: 750; color: #3730a3; }
+.learn-filename { font-family: monospace; font-size: .85rem; overflow-wrap: anywhere; }
+.learn-pdf-preview { width: 100%; height: clamp(18rem, 55vh, 38rem); border: 1px solid #1e1b4b; border-radius: .65rem; }
+.learn-video { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: .6rem; background: #1e1b4b; }
+.learn-image { display: block; max-width: 100%; max-height: 60vh; object-fit: contain; }
+.learn-feedback { color: #3730a3; font-weight: 700; }
+.learn-feedback:empty { display: none; }
+:where(.learn-button, .learn-link, [data-resource-preview] summary):focus-visible {
+  outline: 3px solid #4338ca;
+  outline-offset: 3px;
+}

@@ -1,0 +1,272 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "service_project_plan": {
+      ".read": "auth != null && auth.token.admin === true",
+      "$section": {
+        ".write": "auth != null && auth.token.admin === true && $section.matches(/^(projectMeta|targetClass|mentorshipAreas|visitSchedule|workshops|teamRoles|budgetItems|assessment|handoverChecklist|sustainability|budgetMeta)$/)"
+      }
+    },
+    "participantSessions": {
+      ".read": "auth != null && auth.token.admin === true",
+      "$id": {
+        ".read": "auth != null && data.child('authUid').val() === auth.uid",
+        ".write": "auth != null && newData.exists() && newData.child('authUid').val() === auth.uid && (!data.exists() || data.child('authUid').val() === auth.uid)",
+        ".validate": "$id.matches(/^[A-Za-z0-9_-]{1,100}$/) && newData.hasChildren(['authUid', 'participantId', 'updatedAt'])",
+        "authUid": {
+          ".validate": "newData.val() === auth.uid"
+        },
+        "participantId": {
+          ".validate": "newData.val() === $id"
+        },
+        "updatedAt": {
+          ".validate": "newData.isString() && newData.val().length >= 20 && newData.val().length <= 30"
+        },
+        "createdAt": {
+          ".validate": "newData.isString() && newData.val().length >= 20 && newData.val().length <= 30"
+        },
+        "displayName": {
+          ".validate": "newData.isString() && newData.val().length <= 100"
+        },
+        "selectedCurrency": {
+          ".validate": "newData.isString() && newData.val().matches(/^[A-Z]{3}$/)"
+        },
+        "sessionStatus": {
+          ".validate": "newData.val() === 'active'"
+        },
+        "quiz": {
+          "answers": {
+            "$question": {
+              ".validate": "$question.matches(/^[A-Za-z0-9_-]{1,100}$/) && (newData.isNumber() && newData.val() >= 0 && newData.val() <= 100)"
+            },
+            ".validate": "newData.hasChildren()"
+          },
+          "scores": {
+            "$area": {
+              ".validate": "$area.length <= 100 && (newData.isNumber() && newData.val() >= 0 && newData.val() <= 100)"
+            },
+            ".validate": "newData.hasChildren()"
+          },
+          "preferredAreas": {
+            "$index": {
+              ".validate": "$index.matches(/^(0|[1-9][0-9]?)$/) && (newData.isString() && newData.val().length <= 100)"
+            },
+            ".validate": "newData.hasChildren()"
+          },
+          "completedAt": {
+            ".validate": "newData.isString() && newData.val().length >= 20 && newData.val().length <= 30"
+          },
+          "quizVersion": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "$other": {
+            ".validate": false
+          },
+          ".validate": "newData.hasChildren(['answers','scores','preferredAreas','completedAt','quizVersion'])"
+        },
+        "preSurvey": {
+          ".validate": "newData.hasChildren(['type', 'answers', 'score', 'completedAt'])",
+          "type": {
+            ".validate": "newData.val() === 'pre'"
+          },
+          "answers": {
+            "q_tech": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+            },
+            "q_design": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+            },
+            "q_finance": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+            },
+            "q_speaking": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+            },
+            "q_enterprise": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+            },
+            "$other": {
+              ".validate": false
+            },
+            ".validate": "newData.hasChildren(['q_tech','q_design','q_finance','q_speaking','q_enterprise'])"
+          },
+          "score": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+          },
+          "qualitative": {
+            ".validate": "newData.isString() && newData.val().length <= 2000"
+          },
+          "interests": {
+            "$index": {
+              ".validate": "$index.matches(/^(0|[1-9][0-9]?)$/) && (newData.isString() && newData.val().length <= 100)"
+            },
+            ".validate": "newData.hasChildren()"
+          },
+          "completedAt": {
+            ".validate": "newData.isString() && newData.val().length >= 20 && newData.val().length <= 30"
+          },
+          "surveyVersion": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "postSurvey": {
+          ".validate": "newData.hasChildren(['type', 'answers', 'score', 'completedAt'])",
+          "type": {
+            ".validate": "newData.val() === 'post'"
+          },
+          "answers": {
+            "q_tech": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+            },
+            "q_design": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+            },
+            "q_finance": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+            },
+            "q_speaking": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+            },
+            "q_enterprise": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+            },
+            "$other": {
+              ".validate": false
+            },
+            ".validate": "newData.hasChildren(['q_tech','q_design','q_finance','q_speaking','q_enterprise'])"
+          },
+          "score": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+          },
+          "qualitative": {
+            ".validate": "newData.isString() && newData.val().length <= 2000"
+          },
+          "interests": {
+            "$index": {
+              ".validate": "$index.matches(/^(0|[1-9][0-9]?)$/) && (newData.isString() && newData.val().length <= 100)"
+            },
+            ".validate": "newData.hasChildren()"
+          },
+          "completedAt": {
+            ".validate": "newData.isString() && newData.val().length >= 20 && newData.val().length <= 30"
+          },
+          "surveyVersion": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "pathwayProgress": {
+          "exploredNodes": {
+            "$index": {
+              ".validate": "$index.matches(/^(0|[1-9][0-9]?)$/) && (newData.isString() && newData.val().length <= 100)"
+            },
+            ".validate": "newData.hasChildren()"
+          },
+          "completedActivities": {
+            "$index": {
+              ".validate": "$index.matches(/^(0|[1-9][0-9]?)$/) && (newData.isString() && newData.val().length <= 100)"
+            },
+            ".validate": "newData.hasChildren()"
+          },
+          "unlockedBadges": {
+            "$index": {
+              ".validate": "$index.matches(/^(0|[1-9][0-9]?)$/) && (newData.isString() && newData.val().length <= 100)"
+            },
+            ".validate": "newData.hasChildren()"
+          },
+          "lastActivityAt": {
+            ".validate": "newData.isString() && newData.val().length >= 20 && newData.val().length <= 30"
+          },
+          "$other": {
+            ".validate": false
+          },
+          ".validate": "newData.hasChildren()"
+        },
+        "moduleProgress": {
+          "$slug": {
+            "completedStages": {
+              "$index": {
+                ".validate": "$index.matches(/^[0-5]$/) && (newData.isString() && newData.val().matches(/^(discover|watch|learn|practise|reflect|explore-further)$/))"
+              },
+              ".validate": "newData.hasChildren()"
+            },
+            "quizAnswers": {
+              "$item": {
+                ".validate": "$item.matches(/^[A-Za-z0-9_-]{1,100}$/) && (newData.isNumber() && newData.val() >= 0 && newData.val() <= 100)"
+              },
+              ".validate": "newData.hasChildren()"
+            },
+            "practiceCompleted": {
+              ".validate": "newData.isBoolean()"
+            },
+            "practiceNote": {
+              ".validate": "newData.isString() && newData.val().length <= 2000"
+            },
+            "reflectionNote": {
+              ".validate": "newData.isString() && newData.val().length <= 2000"
+            },
+            "confidenceRating": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+            },
+            "lastStage": {
+              ".validate": "newData.isString() && newData.val().matches(/^(discover|watch|learn|practise|reflect|explore-further)$/)"
+            },
+            "updatedAt": {
+              ".validate": "newData.isString() && newData.val().length >= 20 && newData.val().length <= 30"
+            },
+            "resources": {
+              "$item": {
+                "openedAt": {
+                  ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 9999999999999"
+                },
+                "lastAccessedAt": {
+                  ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 9999999999999"
+                },
+                "completed": {
+                  ".validate": "newData.isBoolean()"
+                },
+                "completedAt": {
+                  ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 9999999999999"
+                },
+                "type": {
+                  ".validate": "newData.isString() && newData.val().matches(/^(lesson|video|presentation|pdf|image|challenge|quiz|reflection|link|worksheet)$/)"
+                },
+                "attempts": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000"
+                },
+                "answer": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100"
+                },
+                "correct": {
+                  ".validate": "newData.isBoolean()"
+                },
+                "response": {
+                  ".validate": "newData.isString() && newData.val().length <= 2000"
+                },
+                "$other": {
+                  ".validate": false
+                },
+                ".validate": "$item.matches(/^[A-Za-z0-9_-]{1,100}$/) && newData.hasChildren(['openedAt','lastAccessedAt','completed','type'])"
+              },
+              ".validate": "newData.hasChildren()"
+            },
+            "$other": {
+              ".validate": false
+            },
+            ".validate": "$slug.matches(/^[A-Za-z0-9_-]{1,100}$/) && (newData.hasChildren())"
+          },
+          ".validate": "newData.hasChildren()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}

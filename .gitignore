@@ -19,3 +19,12 @@ js/firebaseConfig.local.js
 # Logs
 *.log
 npm-debug.log*
+node_modules/
+.firebase/
+.vercel/
+dist/
+
+# Local source archives containing session identities or event access details.
+content/shared/session-archive/
+content/shared/event-materials/
+content/graphic-design/source-archive/

@@ -1,0 +1,9 @@
+{
+  "name": "big-minds",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Static Big Minds mentorship site; optional coordinator administration tools",
+  "devDependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}

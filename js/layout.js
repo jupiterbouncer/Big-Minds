@@ -10,7 +10,8 @@
   const SESSION_KEY = 'bigminds_student_session';
 
   function generateParticipantId() {
-    return 'bm_part_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return 'bm_part_' + Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
   }
 
   const BigMindsSession = {
@@ -72,6 +73,7 @@
         if (typeof window.FirebaseSync.saveParticipant === 'function') {
           window.FirebaseSync.saveParticipant({
             participantId: merged.participantId,
+            createdAt: merged.createdDate,
             displayName: merged.displayName || merged.alias || 'Explorer',
             selectedCurrency: merged.selectedCurrency,
             sessionStatus: 'active'
@@ -164,6 +166,7 @@
   ];
 
   const BigMindsUI = {
+    escapeHtml,
     renderHeader({ activeRoute = 'home', containerId = 'siteHeader' } = {}) {
       const target = document.getElementById(containerId);
       if (!target) return;
@@ -194,7 +197,7 @@
             </a>
 
             <!-- Desktop Navigation -->
-            <nav class="hidden lg:flex items-center gap-1.5" aria-label="Main navigation">
+            <nav class="bm-site-navigation items-center gap-1.5" aria-label="Main navigation">
               ${NAV_ITEMS.map((item) => {
                 const isActive = item.id === activeRoute;
                 return `

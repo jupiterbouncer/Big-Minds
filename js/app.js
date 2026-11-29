@@ -140,8 +140,9 @@ class BigMindsApp {
       console.warn('Unable to load session from localStorage', e);
     }
 
+    if (!this.state.createdDate) this.state.createdDate = new Date().toISOString();
     if (!this.state.participantId) {
-      this.state.participantId = 'bm_part_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 5);
+      this.state.participantId = 'bm_part_' + crypto.randomUUID();
     }
     if (!this.state.selectedCurrency) {
       this.state.selectedCurrency = window.CurrencyHelper ? window.CurrencyHelper.getPreferredCurrency() : 'NGN';
@@ -154,7 +155,7 @@ class BigMindsApp {
   saveState() {
     try {
       const existing = JSON.parse(localStorage.getItem(this.storageKey) || '{}');
-      if (existing.moduleProgress && !this.state.moduleProgress) {
+      if (existing.participantId === this.state.participantId && existing.moduleProgress && !this.state.moduleProgress) {
         this.state.moduleProgress = existing.moduleProgress;
       }
       localStorage.setItem(this.storageKey, JSON.stringify(this.state));
@@ -172,6 +173,7 @@ class BigMindsApp {
         participantId: this.state.participantId,
         displayName: this.state.displayName || this.state.alias || 'Explorer',
         selectedCurrency: this.state.selectedCurrency,
+        createdAt: this.state.createdDate,
         sessionStatus: 'active'
       }).catch(() => {});
     }
@@ -339,9 +341,10 @@ class BigMindsApp {
     );
     if (!confirmed) return;
 
-    const newPartId = 'bm_part_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 5);
+    const newPartId = 'bm_part_' + crypto.randomUUID();
     this.state = {
       participantId: newPartId,
+      createdDate: new Date().toISOString(),
       displayName: '',
       alias: '',
       selectedCurrency: window.CurrencyHelper ? window.CurrencyHelper.getPreferredCurrency() : 'NGN',
@@ -355,6 +358,7 @@ class BigMindsApp {
       postSurveyCompleted: false
     };
 
+    window.dispatchEvent(new CustomEvent("bigminds:sessionReset", { detail: this.state }));
     this.saveState();
     this.closeDrawer();
     this.renderHeaderIdentity();
@@ -565,10 +569,10 @@ class BigMindsApp {
       const mod = typeof window.getMentorshipModuleBySlug === 'function'
         ? window.getMentorshipModuleBySlug(slug)
         : null;
-      this.dom.drawerModuleLink.href = `module.html?area=${slug}`;
+      this.dom.drawerModuleLink.href = mod ? `module.html?area=${encodeURIComponent(slug)}` : 'mentorship.html';
       this.dom.drawerModuleLink.textContent = mod
         ? `📚 Open "${mod.shortTitle}" 6-Stage Module →`
-        : '📚 Open Full Mentorship Module →';
+        : 'Browse mentorship areas';
     }
 
     // Slide open drawer
@@ -1172,7 +1176,9 @@ class BigMindsApp {
   }
 
   showQuizResultsModal(topInterests) {
-    const studentName = this.state.displayName || this.state.alias || 'Explorer';
+    const nameText = document.createElement('span');
+    nameText.textContent = this.state.displayName || this.state.alias || 'Explorer';
+    const studentName = nameText.innerHTML;
     const areaDescriptions = {
       'Programming and Web': 'Architecting digital solutions, modern websites, and computational problem-solving.',
       'Graphic Design': 'Visual communication, brand identity systems, and user experience design.',

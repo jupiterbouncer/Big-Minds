@@ -1,0 +1,16 @@
+node_modules
+.git
+.env
+.env.*
+dist
+tests
+docs
+scripts
+package.json
+package-lock.json
+firebase.json
+database.rules.json
+*.log
+content/shared/session-archive
+content/shared/event-materials
+content/graphic-design/source-archive

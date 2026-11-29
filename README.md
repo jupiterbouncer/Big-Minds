@@ -1,84 +1,41 @@
-# Big Minds 2.0 — Student Pathways, Curiosity Exploration & Programme Planner
+# Big Minds
 
-**Discover your interests. Explore your possibilities. Build your next step.**
+Big Minds is a static, multipage mentorship platform with five areas and six freely accessible stages.
 
-**Big Minds** is a school-independent, publicly accessible student interest-exploration and mentorship platform. It combines an interactive 2D pathway canvas for senior secondary students with a secure administrative dashboard for programme coordinators to manage curriculum, budgets, and participant evaluation outcomes.
+The areas are Programming and Web Development, Graphic Design, Financial Literacy, Public Speaking and Entrepreneurship. Each module follows Discover, Watch, Learn, Practise, Reflect and Explore Further.
 
----
+## Architecture
 
-## 🌟 Key Features
+HTML entry points stay at the root. js/mentorshipData.js supplies lesson text and media references. js/moduleApp.js renders the shared module template, activities, reflections and stage progress. js/learningStudent.js provides shared static area cards. The Curiosity Quiz, Pathway Explorer, surveys, certificates and currency selector retain their existing entry points.
 
-### 1. 🧭 Public Student Experience
-* **Self-Directed Onboarding:** Students register their preferred display name and choose a currency without disclosing sensitive personal data.
-* **Anonymous Participant Identity:** Unique participant IDs (e.g., `bm_part_...`) are automatically generated and linked to all quiz submissions, survey evaluations, and progress.
-* **Session Persistence:** State persists across reloads via browser storage and Firebase Realtime Database.
-* **Non-Destructive Session Switching:** Shared laptops can launch a new participant session without erasing or overwriting previous records.
+Public teaching material loads directly from content/. Firebase Authentication and Realtime Database support participant persistence and the coordinator planning/evaluation dashboard. Public learning content requires no account or database lookup. Firebase connection failures leave local student work available.
 
-### 2. 🗺️ Mature Secondary School Pathway Canvas
-Ten structured nodes across the **5 core mentorship disciplines**:
-1. **Programming & Web Development:**
-   - *Web Dev & Digital Architecture:* HTML5, CSS layout, JavaScript interaction.
-   - *Software Engineering & Algorithms:* Algorithmic logic, API data handling, automated validation.
-2. **Graphic Design:**
-   - *Visual Communication & Branding:* Color theory, typography hierarchy, brand identity.
-   - *UI/UX Design & Product Strategy:* User flows, wireframing, component design systems.
-3. **Financial Literacy:**
-   - *Personal Finance & Student Budgeting:* Tertiary living costs, needs vs. wants, emergency cushions.
-   - *Venture Economics & Cost Modeling:* Unit economics, gross margins, breakeven analysis.
-4. **Public Speaking:**
-   - *Persuasive Speaking & Pitching:* Hook-Problem-Solution-Call to Action structure, 60s pitch timer.
-   - *Professional Communication & Interviews:* The STAR method for scholarships and admissions.
-5. **Entrepreneurship:**
-   - *Problem Discovery & Market Empathy:* The "5 Whys" root-cause analyzer, customer interviews.
-   - *MVP Building & Venture Launch:* Scoping lean MVPs, value propositions, rapid feedback loops.
+## Directory
 
-### 3. 📝 Integrated Pre & Post Programme Surveys
-* Direct access on the student interface through a milestone tracker.
-* 1–5 confidence rating scales across the 5 mentorship areas plus qualitative reflections.
-* Real-time persistence to Firebase under `participants/{id}/preSurvey` and `participants/{id}/postSurvey`.
+- Root HTML pages, styles.css, learning.css, favicon.svg and manifest.json
+- sw.js — same-origin application shell caching
+- js/ — data, rendering, student sessions and Firebase integration
+- content/ — reviewed teaching files grouped by mentorship area
+- docs/ — inventory, contributor guide, setup and verification
+- tests/ — static/browser and Firebase permissions checks
+- scripts/coordinator.cjs — optional trusted operator tool for admin claims
+- database.rules.json and firebase.json — participant access configuration
+- vercel.json and .vercelignore — static hosting and deployment exclusions
 
-### 4. 💱 Multi-Currency Architecture
-* Reusable currency selector (`js/currencyHelper.js`) supporting 15 major currencies (NGN default, GHS, USD, GBP, EUR, CAD, ZAR, KES, etc.).
-* Formatted using `Intl.NumberFormat`.
-* Dynamically drives student budgeting sandboxes and the administrative budget manager.
+## Preview and deploy
 
-### 5. 🔒 Private Administrative Dashboard (`service-project.html`)
-* **Access Passkey Gate:** Blocks unauthenticated access to participant records and planning tools (default passkey: `bigminds2026`).
-* **Live Participant Management:** Real-time directory subscribed to Firebase RTDB with drill-down modal inspection.
-* **Survey Impact Analytics:** Chart.js doughnut chart (interest distribution) and comparative bar chart (pre vs. post growth).
-* **Export Capabilities:** Export full participant data as CSV or download complete project plans as JSON.
+Serve the repository with a static HTTP server, for example python -m http.server 8000, and open http://localhost:8000. No build or npm install is needed for the public site.
 
----
+Vercel uses the repository root as its static output with no build command. Deploy the reviewed changes to the existing project. Media paths and byte-range requests are served as static assets. The service worker caches the application shell only and bypasses all content/ files and Range requests.
 
-## 🛠️ Technology Stack
+The optional npm dependencies support trusted coordinator administration. They are excluded from the deployed site. Teaching files are public once deployed. Local session screenshots, event access graphics and source ZIP archives are preserved in ignored folders and excluded from deployment.
 
-* **Frontend:** Vanilla HTML5, CSS3 (Neo-Tactile Design System with bold borders, warm `#FDFBF7` palette, offset shadows `4px 4px 0px #1E1B4B`), ES6+ JavaScript.
-* **Database & Auth:** Firebase Realtime Database & Firebase Anonymous Auth (SDK v9.23.0 compat).
-* **Analytics:** Chart.js v4 CDN with native accessible canvas/HTML fallback.
-* **PWA:** Service Worker (`sw.js` v4) & Web App Manifest (`manifest.json`).
+## Maintaining content
 
----
+Add a reviewed file under content/<area>/<kind>/, update its entry in js/mentorshipData.js, verify the module, and deploy. See docs/content-guide.md for the field conventions and docs/content-inventory.md for the actual inventory.
 
-## 📁 File Structure
+PowerPoint files download. PDFs can be opened or previewed on demand. Videos use native controls and load only when requested. Entrepreneurship includes the local Problem & Stakeholders MP4 and its YouTube source. Keep media reasonably sized, and check repository and host limits before adding large files.
 
-```text
-Big Minds/
-├── index.html               # Public student 2D pathway exploration map
-├── quiz.html                # Curiosity discovery quiz
-├── service-project.html     # Protected facilitator & evaluation dashboard
-├── manifest.json            # PWA configuration manifest
-├── sw.js                    # PWA Service worker offline engine (v4)
-├── styles.css               # Neo-tactile design system & responsive styling
-├── favicon.svg              # Platform icon
-├── README.md                # Project documentation
-└── js/
-    ├── app.js               # Student application controller & micro-activities
-    ├── canvas.js            # 2D interactive pathway canvas renderer
-    ├── currencyHelper.js    # Multi-currency catalog & Intl.NumberFormat helper
-    ├── pathwaysData.js      # Pathway curriculum nodes & quiz questions
-    ├── plannerData.js       # Administrative plan default dataset
-    ├── firebaseConfig.js    # Client Firebase API credentials
-    ├── firebaseSync.js      # RTDB bi-directional cloud sync & participant persistence
-    ├── surveysAndBadges.js  # Pre/post surveys, curiosity badges & Chart.js engine
-    └── planner.js           # Admin passkey gate, planner tabs & participant directory
-```
+## Configuration and checks
+
+See docs/operations.md for Firebase Authentication, coordinator access and RTDB rules. See docs/testing.md for verified behaviours and remaining limits. The CMS and server-side upload system are postponed.

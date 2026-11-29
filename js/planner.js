@@ -5,93 +5,75 @@
  */
 
 const STORAGE_KEY = "bigminds_service_project_plan_v1";
-const ADMIN_AUTH_KEY = "bigminds_admin_auth";
-const PASSKEY_STORAGE_KEY = "bigminds_admin_passkey_custom";
-const DEFAULT_PASSKEY = "bigminds2026";
-
-// Global In-Memory State
 window.planData = null;
 window.activeParticipants = {};
 
-function getAdminPasskey() {
-  const custom = localStorage.getItem(PASSKEY_STORAGE_KEY);
-  if (custom) return custom;
-  if (window.planData?.projectMeta?.adminPasskey) return window.planData.projectMeta.adminPasskey;
-  return DEFAULT_PASSKEY;
-}
-
-function setAdminPasskey(newKey) {
-  if (!newKey) return;
-  localStorage.setItem(PASSKEY_STORAGE_KEY, newKey);
-  if (!window.planData) window.planData = {};
-  if (!window.planData.projectMeta) window.planData.projectMeta = {};
-  window.planData.projectMeta.adminPasskey = newKey;
-  savePlanData(true);
-}
-
 document.addEventListener("DOMContentLoaded", () => {
-  setupAdminAuth();
-  loadPlanData();
-  setupNavigation();
-  setupActionButtons();
-  setupCurrencySelector();
-  renderAll();
-  initParticipantSubscriber();
-});
-
-/* ==========================================================================
-   ADMINISTRATIVE AUTHENTICATION GATE
-   ========================================================================== */
-
-function setupAdminAuth() {
   const overlay = document.getElementById("admin-auth-overlay");
   const form = document.getElementById("admin-auth-form");
+  const password = document.getElementById("admin-passkey-input");
   const errorMsg = document.getElementById("admin-auth-error");
-  const lockBtn = document.getElementById("btn-admin-lock");
+  let stopParticipants;
+  let stopPlanner;
+  const showError = message => {
+    errorMsg.textContent = message;
+    errorMsg.classList.remove("hidden");
+  };
 
-  const isAuthenticated = sessionStorage.getItem(ADMIN_AUTH_KEY) === "true";
-
-  if (!isAuthenticated && overlay) {
-    overlay.classList.remove("hidden");
-    overlay.style.display = "flex";
-  } else if (overlay) {
-    overlay.classList.add("hidden");
-    overlay.style.display = "none";
+  function setAccess({ isAdmin, user }) {
+    const wasOpen = Boolean(window.planData);
+    overlay.style.display = isAdmin ? "none" : "flex";
+    overlay.classList.toggle("hidden", isAdmin);
+    for (const region of document.querySelectorAll("header,main,.planner-tabs")) region.inert = !isAdmin;
+    if (!isAdmin) {
+      stopParticipants?.();
+      stopPlanner?.();
+      clearTimeout(window.FirebaseSync.pushDebounceTimer);
+      window.FirebaseSync.pendingRemoteData = null;
+      window.activeParticipants = {};
+      window.planData = null;
+      if (user) showError("This account does not have coordinator access.");
+      if (wasOpen) location.reload();
+      return;
+    }
+    if (wasOpen) return;
+    errorMsg.classList.add("hidden");
+    password.value = "";
+    loadPlanData();
+    showLocalSurveyArchive();
+    setupCurrencySelector();
+    renderAll();
+    stopPlanner = window.FirebaseSync.listenForRemotePlannerUpdates();
+    stopParticipants = initParticipantSubscriber();
   }
 
-  form?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const input = document.getElementById("admin-passkey-input");
-    const val = input ? input.value.trim() : "";
-    const activePasskey = getAdminPasskey();
-
-    if (val && val === activePasskey) {
-      sessionStorage.setItem(ADMIN_AUTH_KEY, "true");
-      if (errorMsg) errorMsg.classList.add("hidden");
-      if (overlay) {
-        overlay.classList.add("hidden");
-        overlay.style.display = "none";
-      }
-      initParticipantSubscriber();
-    } else {
-      if (errorMsg) errorMsg.classList.remove("hidden");
+  setupNavigation();
+  setupActionButtons();
+  setupParticipantDirectory();
+  setAccess({ isAdmin: window.FirebaseSync?.isAdmin, user: null });
+  window.addEventListener("bigminds:adminChanged", ({ detail }) => setAccess(detail));
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const auth = window.FirebaseSync?.auth;
+    if (!auth) return showError("Cloud sign-in is unavailable. Check your connection and reload.");
+    const button = form.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+      await auth.signInWithEmailAndPassword(document.getElementById("admin-email-input").value.trim(), password.value);
+    } catch {
+      showError("Sign-in failed. Check your email, password and connection.");
+    } finally {
+      password.value = "";
+      button.disabled = false;
     }
   });
-
-  lockBtn?.addEventListener("click", () => {
-    sessionStorage.removeItem(ADMIN_AUTH_KEY);
-    if (overlay) {
-      overlay.classList.remove("hidden");
-      overlay.style.display = "flex";
-      const input = document.getElementById("admin-passkey-input");
-      if (input) {
-        input.value = "";
-        input.focus();
-      }
-    }
+  document.getElementById("btn-admin-lock")?.addEventListener("click", async () => {
+    try { await window.FirebaseSync.auth.signOut(); }
+    catch { window.FirebaseSync.updateStatusUI("error", "Sign-out failed. Please try again."); }
   });
-}
-
+  window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+});
 /* ==========================================================================
    STORAGE & STATE MANAGEMENT
    ========================================================================== */
@@ -108,13 +90,14 @@ function loadPlanData() {
     }
   } else {
     window.planData = JSON.parse(JSON.stringify(INITIAL_PLANNER_DATA));
-    savePlanData(false);
+    migrateLegacyDefaults(window.planData);
   }
 }
 
 function migrateLegacyDefaults(data) {
   if (!data || typeof data !== "object") return;
   if (!data.projectMeta) data.projectMeta = {};
+  delete data.projectMeta.adminPasskey;
   if (!data.projectMeta.schoolName || data.projectMeta.schoolName.includes("Crown Prince") || data.projectMeta.schoolName.includes("Golden Age")) {
     data.projectMeta.schoolName = "Partner Institution / Cohort";
   }
@@ -124,8 +107,7 @@ function migrateLegacyDefaults(data) {
 function savePlanData(triggerSync = true) {
   if (!window.planData) return;
   window.planData.projectMeta.lastUpdated = new Date().toISOString().split("T")[0];
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(window.planData));
-  showSaveIndicator();
+  // Private edits remain in memory until the cloud write succeeds.
 
   if (triggerSync && window.FirebaseSync) {
     window.FirebaseSync.syncToRemote(window.planData);
@@ -135,8 +117,11 @@ function savePlanData(triggerSync = true) {
 // Remote update listener called from firebaseSync.js
 window.updatePlanDataFromRemote = function(remoteData) {
   if (!remoteData || typeof remoteData !== "object") return;
-  window.planData = remoteData;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(remoteData));
+  const defaults = JSON.parse(JSON.stringify(INITIAL_PLANNER_DATA));
+  // RTDB omits empty lists after coordinators remove their final item.
+  for (const key of Object.keys(defaults)) if (Array.isArray(defaults[key])) defaults[key] = [];
+  window.planData = { ...defaults, ...remoteData };
+  migrateLegacyDefaults(window.planData);
   renderAll();
   showSaveIndicator();
 };
@@ -145,7 +130,7 @@ function showSaveIndicator() {
   const badge = document.getElementById("save-indicator");
   if (badge) {
     badge.classList.add("saved-pulse");
-    if (!window.FirebaseSync?.isConnected) badge.textContent = "✓ Saved locally";
+    if (!window.FirebaseSync?.isConnected) badge.textContent = "Offline";
     setTimeout(() => badge.classList.remove("saved-pulse"), 1500);
   }
 }
@@ -220,6 +205,7 @@ function setupActionButtons() {
       try {
         const imported = JSON.parse(event.target.result);
         if (imported && imported.targetClass && imported.mentorshipAreas) {
+          migrateLegacyDefaults(imported);
           window.planData = imported;
           savePlanData(true);
           renderAll();
@@ -235,7 +221,6 @@ function setupActionButtons() {
   });
 
   document.getElementById("btn-print-plan")?.addEventListener("click", () => window.print());
-  document.getElementById("btn-change-passkey")?.addEventListener("click", openChangePasskeyModal);
   document.getElementById("btn-edit-status")?.addEventListener("click", editProjectStatusModal);
   document.getElementById("btn-edit-target-class")?.addEventListener("click", editTargetClassModal);
   document.getElementById("btn-add-area")?.addEventListener("click", () => editAreaModal(null));
@@ -250,7 +235,7 @@ function setupActionButtons() {
         window.activeParticipants = participants || {};
         renderParticipantsTable(window.activeParticipants);
         renderParticipantAnalyticsCharts();
-      });
+      }).catch(() => window.FirebaseSync.updateStatusUI("error", "Participant records unavailable"));
     }
   });
 
@@ -261,7 +246,7 @@ function setupActionButtons() {
       savePlanData(true);
       alert("Cloud synchronization triggered.");
     } else {
-      alert("Operating in local mode. Your data is safely stored in this browser.");
+      alert("Cloud saving is unavailable. Export a copy of the plan to keep your edits.");
     }
   });
 }
@@ -319,7 +304,7 @@ function renderTargetClass() {
   container.innerHTML = `
     <div class="detail-row"><strong>Target Cohort:</strong> <span>${escapeHtml(tc.targetGrade)}</span></div>
     <div class="detail-row"><strong>Cohort Identifier:</strong> <span>${escapeHtml(tc.classIdentifier || "General")}</span></div>
-    <div class="detail-row"><strong>Expected Students:</strong> <span>${tc.expectedStudents > 0 ? `~${tc.expectedStudents} students` : "To be confirmed"}</span></div>
+    <div class="detail-row"><strong>Expected Students:</strong> <span>${tc.expectedStudents > 0 ? `~${Number(tc.expectedStudents)} students` : "To be confirmed"}</span></div>
     <div class="detail-row"><strong>Confirmed Students:</strong> <span>${tc.confirmedStudents > 0 ? tc.confirmedStudents : "Pending Consultation"}</span></div>
     <div class="detail-row"><strong>Approval Status:</strong> <span class="badge badge-info">${escapeHtml(tc.approvalStatus)}</span></div>
     <div class="detail-row margin-top-sm"><strong>Needs-Assessment Notes:</strong><p class="text-sm text-muted">${escapeHtml(tc.needsAssessmentNotes)}</p></div>
@@ -351,10 +336,11 @@ function renderMentorshipAreas() {
         <div><strong>Required Materials:</strong> ${escapeHtml(area.requiredMaterials || "Standard materials")}</div>
       </div>
       <div class="card-actions margin-top-sm">
-        <button class="btn btn-sm btn-outline" onclick="window.editAreaModal('${area.id}')">✏️ Edit Area</button>
-        <button class="btn btn-sm btn-danger-outline" onclick="window.deleteArea('${area.id}')">🗑️ Remove</button>
+        <button class="btn btn-sm btn-outline" type="button" data-plan-action="editAreaModal">✏️ Edit Area</button>
+        <button class="btn btn-sm btn-danger-outline" type="button" data-plan-action="deleteArea">🗑️ Remove</button>
       </div>
     `;
+    bindPlanActions(card, area.id);
     container.appendChild(card);
   });
 }
@@ -382,14 +368,14 @@ function renderVisits() {
     card.innerHTML = `
       <div class="card-header-flex">
         <div>
-          <span class="visit-number-badge">Visit #${visit.visitNumber}</span>
+          <span class="visit-number-badge">Visit #${escapeHtml(visit.visitNumber)}</span>
           <h4 class="inline-title">${escapeHtml(visit.title)}</h4>
         </div>
         <span class="badge ${statusClass}">${escapeHtml(visit.status)}</span>
       </div>
       <div class="visit-meta-grid text-sm margin-top-sm">
         <div><strong>Date:</strong> ${escapeHtml(visit.proposedDate || "Unscheduled")}</div>
-        <div><strong>Time:</strong> ${escapeHtml(visit.startTime ? `${visit.startTime} - ${visit.endTime}` : "TBC")}</div>
+        <div><strong>Time:</strong> ${escapeHtml(visit.startTime ? `${escapeHtml(visit.startTime)} - ${escapeHtml(visit.endTime)}` : "TBC")}</div>
         <div><strong>Location:</strong> ${escapeHtml(visit.location || "To be confirmed")}</div>
         <div><strong>Lead Facilitator:</strong> ${escapeHtml(visit.leadFacilitator || "Unassigned")}</div>
       </div>
@@ -400,10 +386,11 @@ function renderVisits() {
         <p><strong>Materials Needed:</strong> ${escapeHtml(visit.requiredMaterials || "None listed")}</p>
       </div>
       <div class="card-actions margin-top-sm">
-        <button class="btn btn-sm btn-outline" onclick="window.editVisitModal('${visit.id}')">✏️ Edit Visit</button>
-        <button class="btn btn-sm btn-danger-outline" onclick="window.deleteVisit('${visit.id}')">🗑️ Remove</button>
+        <button class="btn btn-sm btn-outline" type="button" data-plan-action="editVisitModal">✏️ Edit Visit</button>
+        <button class="btn btn-sm btn-danger-outline" type="button" data-plan-action="deleteVisit">🗑️ Remove</button>
       </div>
     `;
+    bindPlanActions(card, visit.id);
     container.appendChild(card);
   });
 }
@@ -434,8 +421,9 @@ function renderTeamRoles() {
       <div class="role-assignee ${isAssigned ? 'assigned' : 'unassigned'}">
         ${isAssigned ? `👤 ${escapeHtml(role.assignedTo)}` : '⚠️ Unassigned'}
       </div>
-      <button class="btn btn-xs btn-outline margin-top-xs" onclick="window.assignRoleModal('${role.id}')">Assign / Edit</button>
+      <button class="btn btn-xs btn-outline margin-top-xs" type="button" data-plan-action="assignRoleModal">Assign / Edit</button>
     `;
+    bindPlanActions(card, role.id);
     container.appendChild(card);
   });
 }
@@ -467,10 +455,11 @@ function renderWorkshops() {
         <div><strong>Reflection Question:</strong> <em>"${escapeHtml(ws.reflectionQuestion)}"</em></div>
       </div>
       <div class="card-actions margin-top-sm">
-        <button class="btn btn-sm btn-outline" onclick="window.editWorkshopModal('${ws.id}')">✏️ Edit Lesson Plan</button>
-        <button class="btn btn-sm btn-danger-outline" onclick="window.deleteWorkshop('${ws.id}')">🗑️ Remove</button>
+        <button class="btn btn-sm btn-outline" type="button" data-plan-action="editWorkshopModal">✏️ Edit Lesson Plan</button>
+        <button class="btn btn-sm btn-danger-outline" type="button" data-plan-action="deleteWorkshop">🗑️ Remove</button>
       </div>
     `;
+    bindPlanActions(card, ws.id);
     container.appendChild(card);
   });
 }
@@ -501,15 +490,16 @@ function renderBudget() {
       <td><strong>${escapeHtml(item.description)}</strong><br><small class="text-muted">${escapeHtml(item.notes || "")}</small></td>
       <td>${escapeHtml(item.category)}</td>
       <td>${qty}</td>
-      <td>${formatMoney(unit)}</td>
-      <td><strong>${formatMoney(lineTotal)}</strong></td>
+      <td>${escapeHtml(formatMoney(unit))}</td>
+      <td><strong>${escapeHtml(formatMoney(lineTotal))}</strong></td>
       <td>${item.essential ? '<span class="badge badge-primary">Essential</span>' : '<span class="badge badge-neutral">Optional</span>'}</td>
       <td><span class="badge ${item.status === 'Confirmed' || item.status === 'Purchased' ? 'badge-success' : 'badge-warning'}">${escapeHtml(item.status)}</span></td>
       <td>
-        <button class="btn btn-xs btn-outline" onclick="window.editExpenseModal('${item.id}')">Edit</button>
-        <button class="btn btn-xs btn-danger-outline" onclick="window.deleteExpense('${item.id}')">Delete</button>
+        <button class="btn btn-xs btn-outline" type="button" data-plan-action="editExpenseModal">Edit</button>
+        <button class="btn btn-xs btn-danger-outline" type="button" data-plan-action="deleteExpense">Delete</button>
       </td>
     `;
+    bindPlanActions(tr, item.id);
     tbody.appendChild(tr);
   });
 
@@ -524,13 +514,13 @@ function renderAssessment() {
   const container = document.getElementById("assessment-metrics-container");
   if (!container || !a) return;
   container.innerHTML = `
-    <div class="metric-row"><span>Baseline Participating Students:</span> <strong>${a.baselineStudents}</strong></div>
-    <div class="metric-row"><span>Final Participating Students:</span> <strong>${a.finalStudents}</strong></div>
-    <div class="metric-row"><span>Attendance Across Visits:</span> <strong>${a.attendanceRatePercent}%</strong></div>
-    <div class="metric-row"><span>Mentorship Sessions Delivered:</span> <strong>${a.sessionsDelivered}</strong></div>
-    <div class="metric-row"><span>Mentors / Facilitators Active:</span> <strong>${a.mentorsParticipated}</strong></div>
-    <div class="metric-row"><span>Pre-Programme Skill Awareness:</span> <strong>${a.preSkillAwarenessPercent}%</strong></div>
-    <div class="metric-row"><span>Post-Programme Skill Awareness:</span> <strong>${a.postSkillAwarenessPercent}%</strong></div>
+    <div class="metric-row"><span>Baseline Participating Students:</span> <strong>${escapeHtml(a.baselineStudents)}</strong></div>
+    <div class="metric-row"><span>Final Participating Students:</span> <strong>${escapeHtml(a.finalStudents)}</strong></div>
+    <div class="metric-row"><span>Attendance Across Visits:</span> <strong>${escapeHtml(a.attendanceRatePercent)}%</strong></div>
+    <div class="metric-row"><span>Mentorship Sessions Delivered:</span> <strong>${escapeHtml(a.sessionsDelivered)}</strong></div>
+    <div class="metric-row"><span>Mentors / Facilitators Active:</span> <strong>${escapeHtml(a.mentorsParticipated)}</strong></div>
+    <div class="metric-row"><span>Pre-Programme Skill Awareness:</span> <strong>${escapeHtml(a.preSkillAwarenessPercent)}%</strong></div>
+    <div class="metric-row"><span>Post-Programme Skill Awareness:</span> <strong>${escapeHtml(a.postSkillAwarenessPercent)}%</strong></div>
     <div class="metric-row"><span>Student Satisfaction Rating:</span> <strong>${escapeHtml(a.studentSatisfactionScore)}</strong></div>
   `;
 }
@@ -545,11 +535,12 @@ function renderHandover() {
     div.className = "checklist-item neo-card";
     div.innerHTML = `
       <label class="checkbox-label">
-        <input type="checkbox" ${item.completed ? "checked" : ""} onchange="window.toggleHandoverTask('${item.id}', this.checked)">
+        <input type="checkbox" ${item.completed ? "checked" : ""} data-plan-action="toggleHandoverTask">
         <span class="${item.completed ? 'completed-task' : ''}"><strong>${escapeHtml(item.task)}</strong></span>
       </label>
       <div class="text-xs text-muted margin-top-xs">${escapeHtml(item.notes || "")}</div>
     `;
+    bindPlanActions(div, item.id);
     container.appendChild(div);
   });
 }
@@ -561,24 +552,117 @@ function renderHandover() {
 function initParticipantSubscriber() {
   if (!window.FirebaseSync || typeof window.FirebaseSync.subscribeToParticipants !== "function") return;
 
-  window.FirebaseSync.subscribeToParticipants((participants) => {
+  return window.FirebaseSync.subscribeToParticipants((participants) => {
     window.activeParticipants = participants || {};
     renderParticipantsTable(window.activeParticipants);
     renderParticipantAnalyticsCharts();
-  });
+  }, () => window.FirebaseSync.updateStatusUI("error", "Participant records unavailable"));
+}
+
+function setupParticipantDirectory() {
+  const table = document.getElementById("admin-participants-table-body")?.closest(".table-responsive");
+  if (!table) return;
+  const label = document.createElement("label");
+  label.textContent = "Search by participant ID or name";
+  label.className = "form-group";
+  const search = document.createElement("input");
+  search.type = "search";
+  search.id = "participant-search";
+  search.className = "form-control";
+  search.addEventListener("input", () => renderParticipantsTable(window.activeParticipants));
+  label.append(search);
+  const details = document.createElement("details");
+  details.className = "margin-bottom-md";
+  const title = document.createElement("summary");
+  title.textContent = "Learning activity by mentorship area";
+  const summary = document.createElement("div");
+  summary.id = "participant-activity-summary";
+  details.append(title, summary);
+  table.before(details, label);
+}
+
+const standardStageIds = ["discover", "watch", "learn", "practise", "reflect", "explore-further"];
+
+// Earlier versions kept a device-local survey archive, including offline submissions.
+function showLocalSurveyArchive() {
+  const anchor = document.getElementById("participant-activity-summary")?.parentElement;
+  if (!anchor || !window.FirebaseSync.isAdmin) return;
+  let archive;
+  try { archive = JSON.parse(localStorage.getItem("bigminds_survey_responses_v1") || "[]"); }
+  catch { return; }
+  if (!Array.isArray(archive) || !archive.length) return;
+  const details = document.createElement("details");
+  const title = document.createElement("summary");
+  title.textContent = "Historical survey submissions on this device";
+  const list = document.createElement("ul");
+  for (const record of archive) {
+    if (!record || typeof record !== "object") continue;
+    const row = document.createElement("li");
+    row.textContent = [record.participantId, record.type, record.timestamp, record.score + "/5", record.qualitative].filter(Boolean).join(" · ");
+    list.append(row);
+  }
+  details.append(title, list);
+  anchor.after(details);
+}
+
+function showLearningActivity(records) {
+  const summary = document.getElementById("participant-activity-summary");
+  if (!summary) return;
+  const areas = new Map();
+  for (const [, participant] of records) {
+    for (const [slug, progress] of Object.entries(participant.moduleProgress || {})) {
+      if (!progress || typeof progress !== "object") continue;
+      const area = areas.get(slug) || { learners: 0, modules: 0, challenges: 0, attempts: 0, correct: 0, quizzes: 0, resources: new Map() };
+      area.learners++;
+      const stages = listValues(progress.completedStages);
+      if (standardStageIds.every(stage => stages.includes(stage))) area.modules++;
+      for (const [id, resource] of Object.entries(progress.resources || {})) {
+        if (!resource || !resource.openedAt) continue;
+        area.resources.set(id, (area.resources.get(id) || 0) + 1);
+        if (resource.type === 'challenge' && resource.completed) area.challenges++;
+        if (resource.type === 'quiz' && resource.attempts > 0) {
+          area.quizzes++;
+          area.attempts += Number(resource.attempts) || 0;
+          if (resource.correct === true) area.correct++;
+        }
+      }
+      areas.set(slug, area);
+    }
+  }
+  summary.replaceChildren();
+  if (!areas.size) { summary.textContent = "No learning activity recorded yet."; return; }
+  const list = document.createElement("ul");
+  for (const [slug, stats] of areas) {
+    const row = document.createElement("li");
+    row.className = "margin-top-sm";
+    const title = document.createElement("strong");
+    title.textContent = slug;
+    const description = document.createElement("p");
+    const top = [...stats.resources].sort((a, b) => b[1] - a[1])[0];
+    description.textContent = [
+      stats.learners + " learner records", stats.modules + " completed modules",
+      stats.challenges + " completed challenges", stats.attempts + " quiz attempts",
+      stats.correct + "/" + stats.quizzes + " latest quiz answers correct",
+      top ? "Most opened resource " + top[0] + " (" + top[1] + " learners)" : ""
+    ].filter(Boolean).join(" · ");
+    row.append(title, description);
+    list.append(row);
+  }
+  summary.append(list);
 }
 
 function renderParticipantsTable(participantsObj) {
   const tbody = document.getElementById("admin-participants-table-body");
   if (!tbody) return;
 
-  const list = Object.values(participantsObj || {});
+  const list = Object.entries(participantsObj || {});
+  showLearningActivity(list);
 
   // Update KPIs
   const total = list.length;
-  const quizzes = list.filter(p => p.quiz && p.quiz.completedAt).length;
-  const preSurveys = list.filter(p => p.preSurvey && p.preSurvey.completedAt).length;
-  const postSurveys = list.filter(p => p.postSurvey && p.postSurvey.completedAt).length;
+  const quizzes = list.filter(([, p]) => p.quiz && p.quiz.completedAt).length;
+  const preSurveys = list.filter(([, p]) => p.preSurvey && p.preSurvey.completedAt).length;
+  const postSurveys = list.filter(([, p]) => p.postSurvey && p.postSurvey.completedAt).length;
 
   document.getElementById("kpi-total-participants").textContent = total;
   document.getElementById("kpi-total-quizzes").textContent = quizzes;
@@ -597,20 +681,23 @@ function renderParticipantsTable(participantsObj) {
   }
 
   tbody.innerHTML = "";
-  list.sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
+  list.sort(([, a], [, b]) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
 
-  list.forEach(p => {
+  const query = (document.getElementById("participant-search")?.value || "").toLowerCase().trim();
+  const matches = list.filter(([, p]) => [p.participantId, p.displayName, p.studentName].some(value => String(value || "").toLowerCase().includes(query)));
+  if (!matches.length) tbody.innerHTML = '<tr><td colspan="9">No matching participant records.</td></tr>';
+  matches.forEach(([recordKey, p]) => {
     const tr = document.createElement("tr");
     const name = p.displayName || p.studentName || "Explorer";
     const cur = p.selectedCurrency || "NGN";
-    const quizDone = p.quiz ? `✓ Done (${(p.quiz.preferredAreas || []).join(", ")})` : `<span class="text-muted">Not taken</span>`;
-    const preScore = p.preSurvey ? `Avg ${p.preSurvey.score || 0}/5` : `<span class="text-muted">Pending</span>`;
-    const postScore = p.postSurvey ? `Avg ${p.postSurvey.score || 0}/5` : `<span class="text-muted">Pending</span>`;
-    const explored = (p.pathwayProgress?.exploredNodes || []).length;
+    const quizDone = p.quiz ? `✓ Done (${escapeHtml(listValues(p.quiz.preferredAreas).join(", "))})` : `<span class="text-muted">Not taken</span>`;
+    const preScore = p.preSurvey ? `Avg ${escapeHtml(p.preSurvey.score ?? 0)}/5` : `<span class="text-muted">Pending</span>`;
+    const postScore = p.postSurvey ? `Avg ${escapeHtml(p.postSurvey.score ?? 0)}/5` : `<span class="text-muted">Pending</span>`;
+    const explored = listValues(p.pathwayProgress?.exploredNodes).length;
     const dateStr = p.createdAt ? new Date(p.createdAt).toLocaleDateString() : "Recent";
 
     tr.innerHTML = `
-      <td><span class="font-mono text-xs">${escapeHtml(p.participantId)}</span></td>
+      <td><span class="font-mono text-xs">${escapeHtml(p.participantId)}</span>${p.recordSource === "historical" ? '<br><small>Historical</small>' : ""}</td>
       <td><strong>${escapeHtml(name)}</strong></td>
       <td><span class="badge badge-info">${escapeHtml(cur)}</span></td>
       <td><span class="text-xs">${quizDone}</span></td>
@@ -619,9 +706,10 @@ function renderParticipantsTable(participantsObj) {
       <td><span class="text-xs font-bold">${explored} nodes</span></td>
       <td><span class="text-xs text-muted">${dateStr}</span></td>
       <td>
-        <button class="btn btn-xs btn-outline" onclick="window.inspectParticipantModal('${p.participantId}')">Inspect</button>
+        <button class="btn btn-xs btn-outline" type="button" data-inspect-participant>Inspect</button>
       </td>
     `;
+    tr.querySelector('[data-inspect-participant]').addEventListener('click', () => window.inspectParticipantModal(recordKey));
     tbody.appendChild(tr);
   });
 }
@@ -636,8 +724,8 @@ window.inspectParticipantModal = function(partId) {
   const name = p.displayName || p.studentName || "Explorer";
   const cur = p.selectedCurrency || "NGN";
 
-  const preAnswers = p.preSurvey?.answers ? Object.entries(p.preSurvey.answers).map(([k, v]) => `<li>${k}: <strong>${v}/5</strong></li>`).join("") : "<li>No pre-survey submitted</li>";
-  const postAnswers = p.postSurvey?.answers ? Object.entries(p.postSurvey.answers).map(([k, v]) => `<li>${k}: <strong>${v}/5</strong></li>`).join("") : "<li>No post-survey submitted</li>";
+  const preAnswers = p.preSurvey?.answers ? Object.entries(p.preSurvey.answers).map(([k, v]) => `<li>${escapeHtml(k)}: <strong>${escapeHtml(v)}/5</strong></li>`).join("") : "<li>No pre-survey submitted</li>";
+  const postAnswers = p.postSurvey?.answers ? Object.entries(p.postSurvey.answers).map(([k, v]) => `<li>${escapeHtml(k)}: <strong>${escapeHtml(v)}/5</strong></li>`).join("") : "<li>No post-survey submitted</li>";
 
   const html = `
     <div class="space-y-4 text-xs">
@@ -646,6 +734,7 @@ window.inspectParticipantModal = function(partId) {
         <p><strong>Display Name:</strong> ${escapeHtml(name)}</p>
         <p><strong>Currency:</strong> ${escapeHtml(cur)}</p>
         <p><strong>Created:</strong> ${escapeHtml(p.createdAt || "N/A")}</p>
+        <p><strong>Last activity:</strong> ${escapeHtml(p.updatedAt || "No activity date")}</p>
         ${p.authUid ? `<p><strong>Firebase Auth UID:</strong> <span class="font-mono text-muted">${escapeHtml(p.authUid)}</span></p>` : ""}
       </div>
 
@@ -665,23 +754,28 @@ window.inspectParticipantModal = function(partId) {
       <div class="p-3 bg-white rounded-xl border border-slate-300">
         <strong class="block mb-1">✨ Curiosity Quiz Submission:</strong>
         ${p.quiz ? `
-          <p><strong>Preferred Mentorship Areas:</strong> ${(p.quiz.preferredAreas || []).join(", ")}</p>
-          <p class="text-muted">Completed at: ${p.quiz.completedAt}</p>
+          <p><strong>Preferred Mentorship Areas:</strong> ${escapeHtml(listValues(p.quiz.preferredAreas).join(", "))}</p>
+          <p class="text-muted">Completed at: ${escapeHtml(p.quiz.completedAt)}</p>
         ` : `<p class="text-muted">Quiz not taken yet.</p>`}
       </div>
 
       <div class="p-3 bg-white rounded-xl border border-slate-300">
         <strong class="block mb-1">🧭 Explored Pathway Nodes:</strong>
-        <p>${(p.pathwayProgress?.exploredNodes || []).join(", ") || "No nodes marked as explored yet."}</p>
+        <p>${escapeHtml(listValues(p.pathwayProgress?.exploredNodes).join(", ")) || "No nodes marked as explored yet."}</p>
       </div>
 
       <div class="p-3 bg-white rounded-xl border border-slate-300">
         <strong class="block mb-1">📚 Mentorship Module Progress:</strong>
         ${p.moduleProgress && Object.keys(p.moduleProgress).length ? `
           <ul class="space-y-1">
-            ${Object.entries(p.moduleProgress).map(([slug, mp]) => `
+            ${Object.entries(p.moduleProgress).filter(([, mp]) => mp && typeof mp === "object").map(([slug, mp]) => `
               <li>
-                <strong>${escapeHtml(slug)}:</strong> ${(mp.completedStages || []).length}/6 stages
+                <strong>${escapeHtml(slug)}:</strong> ${listValues(mp.completedStages).length}/6 stages
+                <ul>${Object.entries(mp.resources || {}).filter(([, result]) => result && typeof result === "object").map(([itemId, result]) =>
+                  `<li>${escapeHtml(itemId)} · ${result.completed === true ? "Completed" : "Opened"}
+                    ${result.attempts ? " · " + escapeHtml(result.attempts) + " quiz attempts · latest answer " + (result.correct === true ? "correct" : "incorrect") : ""}
+                    ${result.response ? "<p>" + escapeHtml(result.response) + "</p>" : ""}
+                  </li>`).join("")}</ul>
                 ${mp.reflectionNote ? `<br><span class="text-muted"><em>"${escapeHtml(mp.reflectionNote)}"</em></span>` : ""}
               </li>
             `).join("")}
@@ -712,8 +806,8 @@ function renderParticipantAnalyticsCharts() {
   // Interest breakdown
   const interestCounts = areas.map(a => {
     return participants.reduce((count, p) => {
-      const quizAreas = p.quiz?.preferredAreas || [];
-      const surveyInterests = p.preSurvey?.interests || [];
+      const quizAreas = listValues(p.quiz?.preferredAreas);
+      const surveyInterests = listValues(p.preSurvey?.interests);
       const matched = a.match.some(m => quizAreas.includes(m) || surveyInterests.includes(m));
       return count + (matched ? 1 : 0);
     }, 0);
@@ -742,7 +836,7 @@ function renderParticipantAnalyticsCharts() {
       data: {
         labels: areas.map(a => a.label),
         datasets: [{
-          data: interestCounts.some(v => v > 0) ? interestCounts : [1, 1, 1, 1, 1],
+          data: interestCounts,
           backgroundColor: ["#6366F1", "#EC4899", "#10B981", "#F59E0B", "#8B5CF6"],
           borderColor: "#1E1B4B",
           borderWidth: 2
@@ -804,20 +898,25 @@ function exportParticipantsCSV() {
   participants.forEach(p => {
     rows.push([
       p.participantId || "",
-      `"${(p.displayName || p.studentName || '').replace(/"/g, '""')}"`,
+      p.displayName || p.studentName || "",
       p.selectedCurrency || "NGN",
       p.createdAt || "",
       p.quiz ? "Completed" : "Not Taken",
-      `"${(p.quiz?.preferredAreas || []).join("; ").replace(/"/g, '""')}"`,
+      listValues(p.quiz?.preferredAreas).join("; "),
       p.preSurvey?.score !== undefined ? p.preSurvey.score : "",
       p.postSurvey?.score !== undefined ? p.postSurvey.score : "",
-      (p.pathwayProgress?.exploredNodes || []).length
+      listValues(p.pathwayProgress?.exploredNodes).length
     ]);
   });
 
-  const csvContent = "data:text/csv;charset=utf-8," + rows.map(r => r.join(",")).join("\n");
+  const csvCell = value => {
+    const raw = String(value ?? "");
+    const safe = /^[\s]*[=+@-]|^[\t\r\n]/.test(raw) ? "'" + raw : raw;
+    return '"' + safe.replace(/"/g, '""') + '"';
+  };
+  const csvContent = rows.map(row => row.map(csvCell).join(",")).join("\r\n");
   const link = document.createElement("a");
-  link.setAttribute("href", encodeURI(csvContent));
+  link.setAttribute("href", "data:text/csv;charset=utf-8," + encodeURIComponent(csvContent));
   link.setAttribute("download", `Big_Minds_Participants_${new Date().toISOString().split("T")[0]}.csv`);
   document.body.appendChild(link);
   link.click();
@@ -849,73 +948,6 @@ function closeModal() {
     window.FirebaseSync.applyPendingUpdate();
   }
 }
-
-window.openChangePasskeyModal = function() {
-  const html = `
-    <form id="form-change-passkey" class="space-y-4">
-      <div class="form-group margin-top-xs">
-        <label class="text-xs font-bold">Current Administrator Passkey:</label>
-        <input type="password" id="current-passkey-input" class="form-control" required placeholder="Enter current passkey" autocomplete="current-password">
-      </div>
-      <div class="form-group margin-top-xs">
-        <label class="text-xs font-bold">New Passkey:</label>
-        <input type="password" id="new-passkey-input" class="form-control" required placeholder="Enter new passkey (at least 6 characters)" minlength="6" autocomplete="new-password">
-      </div>
-      <div class="form-group margin-top-xs">
-        <label class="text-xs font-bold">Confirm New Passkey:</label>
-        <input type="password" id="confirm-passkey-input" class="form-control" required placeholder="Confirm new passkey" minlength="6" autocomplete="new-password">
-      </div>
-      <div id="change-passkey-feedback" class="text-danger text-xs margin-top-xs hidden"></div>
-      <div class="modal-actions margin-top-md flex-between">
-        <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-        <button type="submit" class="btn btn-primary">Save New Passkey</button>
-      </div>
-    </form>
-  `;
-  openModal("🔑 Change Administrator Passkey", html);
-
-  const form = document.getElementById("form-change-passkey");
-  form?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const currentInput = document.getElementById("current-passkey-input");
-    const newInput = document.getElementById("new-passkey-input");
-    const confirmInput = document.getElementById("confirm-passkey-input");
-    const feedback = document.getElementById("change-passkey-feedback");
-
-    const currentVal = currentInput ? currentInput.value.trim() : "";
-    const newVal = newInput ? newInput.value.trim() : "";
-    const confirmVal = confirmInput ? confirmInput.value.trim() : "";
-
-    const activePasskey = getAdminPasskey();
-    if (currentVal !== activePasskey) {
-      if (feedback) {
-        feedback.textContent = "Current passkey is incorrect. Please retry.";
-        feedback.classList.remove("hidden");
-      }
-      return;
-    }
-
-    if (newVal.length < 6) {
-      if (feedback) {
-        feedback.textContent = "New passkey must be at least 6 characters long.";
-        feedback.classList.remove("hidden");
-      }
-      return;
-    }
-
-    if (newVal !== confirmVal) {
-      if (feedback) {
-        feedback.textContent = "New passkeys do not match.";
-        feedback.classList.remove("hidden");
-      }
-      return;
-    }
-
-    setAdminPasskey(newVal);
-    closeModal();
-    alert("✓ Administrator passkey updated successfully!");
-  });
-};
 
 window.editProjectStatusModal = function() {
   const m = window.planData.projectMeta;
@@ -971,11 +1003,11 @@ window.editTargetClassModal = function() {
       </div>
       <div class="form-group">
         <label>Expected Student Count</label>
-        <input type="number" id="tc-expected" class="form-control" min="1" max="500" value="${tc.expectedStudents}">
+        <input type="number" id="tc-expected" class="form-control" min="1" max="500" value="${escapeHtml(tc.expectedStudents)}">
       </div>
       <div class="form-group">
         <label>Confirmed Student Count</label>
-        <input type="number" id="tc-confirmed" class="form-control" min="0" max="500" value="${tc.confirmedStudents}">
+        <input type="number" id="tc-confirmed" class="form-control" min="0" max="500" value="${escapeHtml(tc.confirmedStudents)}">
       </div>
       <div class="form-group">
         <label>Approval Status</label>
@@ -1118,7 +1150,7 @@ window.editVisitModal = function(visitId) {
     <form id="form-edit-visit">
       <div class="form-group">
         <label>Visit Number</label>
-        <input type="number" id="visit-num" class="form-control" value="${visit.visitNumber}">
+        <input type="number" id="visit-num" class="form-control" value="${escapeHtml(visit.visitNumber)}">
       </div>
       <div class="form-group">
         <label>Visit Title</label>
@@ -1126,13 +1158,13 @@ window.editVisitModal = function(visitId) {
       </div>
       <div class="form-group">
         <label>Proposed Date</label>
-        <input type="date" id="visit-date" class="form-control" value="${visit.proposedDate}">
+        <input type="date" id="visit-date" class="form-control" value="${escapeHtml(visit.proposedDate)}">
       </div>
       <div class="form-group">
         <label>Start & End Time</label>
         <div class="grid-2col">
-          <input type="time" id="visit-start" class="form-control" value="${visit.startTime}">
-          <input type="time" id="visit-end" class="form-control" value="${visit.endTime}">
+          <input type="time" id="visit-start" class="form-control" value="${escapeHtml(visit.startTime)}">
+          <input type="time" id="visit-end" class="form-control" value="${escapeHtml(visit.endTime)}">
         </div>
       </div>
       <div class="form-group">
@@ -1243,7 +1275,7 @@ window.editWorkshopModal = function(wsId) {
     reflectionQuestion: ""
   };
 
-  const areaOptions = window.planData.mentorshipAreas.map(a => `<option value="${a.id}" ${ws.areaId === a.id ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join("");
+  const areaOptions = window.planData.mentorshipAreas.map(a => `<option value="${escapeHtml(a.id)}" ${ws.areaId === a.id ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join("");
 
   const html = `
     <form id="form-edit-workshop">
@@ -1353,11 +1385,11 @@ window.editExpenseModal = function(itemId) {
       <div class="grid-2col">
         <div class="form-group">
           <label>Quantity</label>
-          <input type="number" id="bg-qty" class="form-control" min="1" required value="${item.quantity}">
+          <input type="number" id="bg-qty" class="form-control" min="1" required value="${escapeHtml(item.quantity)}">
         </div>
         <div class="form-group">
-          <label>Unit Cost (${curr})</label>
-          <input type="number" id="bg-unit" class="form-control" min="0" step="0.5" required value="${unitVal}">
+          <label>Unit Cost (${escapeHtml(curr)})</label>
+          <input type="number" id="bg-unit" class="form-control" min="0" step="0.5" required value="${escapeHtml(unitVal)}">
         </div>
       </div>
       <div class="form-group">
@@ -1427,23 +1459,23 @@ window.editAssessmentModal = function() {
     <form id="form-edit-assessment">
       <div class="form-group">
         <label>Baseline Participating Students</label>
-        <input type="number" id="ass-base" class="form-control" value="${a.baselineStudents}">
+        <input type="number" id="ass-base" class="form-control" value="${escapeHtml(a.baselineStudents)}">
       </div>
       <div class="form-group">
         <label>Final Participating Students</label>
-        <input type="number" id="ass-final" class="form-control" value="${a.finalStudents}">
+        <input type="number" id="ass-final" class="form-control" value="${escapeHtml(a.finalStudents)}">
       </div>
       <div class="form-group">
         <label>Attendance Rate (%)</label>
-        <input type="number" id="ass-att" class="form-control" min="0" max="100" value="${a.attendanceRatePercent}">
+        <input type="number" id="ass-att" class="form-control" min="0" max="100" value="${escapeHtml(a.attendanceRatePercent)}">
       </div>
       <div class="form-group">
         <label>Pre-Programme Skill Awareness (%)</label>
-        <input type="number" id="ass-pre" class="form-control" min="0" max="100" value="${a.preSkillAwarenessPercent}">
+        <input type="number" id="ass-pre" class="form-control" min="0" max="100" value="${escapeHtml(a.preSkillAwarenessPercent)}">
       </div>
       <div class="form-group">
         <label>Post-Programme Skill Awareness (%)</label>
-        <input type="number" id="ass-post" class="form-control" min="0" max="100" value="${a.postSkillAwarenessPercent}">
+        <input type="number" id="ass-post" class="form-control" min="0" max="100" value="${escapeHtml(a.postSkillAwarenessPercent)}">
       </div>
       <div class="form-actions">
         <button type="submit" class="btn btn-primary">Save Metrics</button>
@@ -1472,7 +1504,7 @@ window.editHandoverModal = function() {
     <form id="form-edit-handover">
       <div class="form-group">
         <label>Target Handover Date</label>
-        <input type="date" id="sus-date" class="form-control" value="${s.targetHandoverDate}">
+        <input type="date" id="sus-date" class="form-control" value="${escapeHtml(s.targetHandoverDate)}">
       </div>
       <div class="form-group">
         <label>Partner Liaison Name</label>
@@ -1501,8 +1533,21 @@ window.editHandoverModal = function() {
   });
 };
 
+function bindPlanActions(container, id) {
+  container.querySelectorAll("[data-plan-action]").forEach(control => {
+    const isCheck = control.type === "checkbox";
+    control.addEventListener(isCheck ? "change" : "click", () => {
+      window[control.dataset.planAction](id, isCheck ? control.checked : undefined);
+    });
+  });
+}
+
+function listValues(value) {
+  return Array.isArray(value) ? value.filter(v => typeof v === 'string' || typeof v === 'number') : [];
+}
+
 function escapeHtml(str) {
-  if (!str) return "";
+  if (str == null) return "";
   return String(str)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

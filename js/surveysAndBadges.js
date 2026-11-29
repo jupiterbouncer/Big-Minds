@@ -8,7 +8,14 @@
   'use strict';
 
   const SESSION_KEY = 'bigminds_student_session';
-  const SURVEY_STORAGE_KEY = 'bigminds_survey_responses_v1';
+  const adminPreview = Boolean(document.getElementById('admin-auth-form'));
+  let previewStudent;
+
+  function escapedText(value) {
+    const node = document.createElement('span');
+    node.textContent = value ?? '';
+    return node.innerHTML;
+  }
 
   const BADGES = [
     { id: 'web-architect', title: 'Web Architect', icon: '🌐', desc: 'Explored web development & digital architecture', area: 'Programming and Web' },
@@ -44,6 +51,10 @@
        STUDENT SESSION & IDENTITY
        ========================================================================== */
     ensureStudentSession() {
+      if (adminPreview) {
+        previewStudent ||= { participantId: 'preview', displayName: 'Sample Explorer', activeInterests: [], exploredIds: [], unlockedBadges: [] };
+        return previewStudent;
+      }
       let session;
       try {
         session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
@@ -52,7 +63,7 @@
       }
 
       if (!session || typeof session !== 'object') {
-        const partId = 'bm_part_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 5);
+        const partId = 'bm_part_' + crypto.randomUUID();
         session = {
           participantId: partId,
           displayName: '',
@@ -66,7 +77,7 @@
       }
 
       if (!session.participantId) {
-        session.participantId = 'bm_part_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 5);
+        session.participantId = 'bm_part_' + crypto.randomUUID();
       }
       if (!Array.isArray(session.unlockedBadges)) session.unlockedBadges = [];
       if (!Array.isArray(session.exploredIds)) session.exploredIds = [];
@@ -77,12 +88,14 @@
     },
 
     getStudentData() {
+      if (adminPreview) return this.ensureStudentSession();
       const student = JSON.parse(localStorage.getItem(SESSION_KEY)) || this.ensureStudentSession();
       if (!Array.isArray(student.unlockedBadges)) student.unlockedBadges = [];
       return student;
     },
 
     saveStudentData(student) {
+      if (adminPreview) { previewStudent = student; return; }
       localStorage.setItem(SESSION_KEY, JSON.stringify(student));
       window.dispatchEvent(new CustomEvent('bigminds:sessionUpdated', { detail: student }));
       if (window.FirebaseSync && typeof window.FirebaseSync.saveParticipant === 'function') {
@@ -130,7 +143,6 @@
       const studentName = student.displayName || student.alias || 'Explorer';
 
       // Check if already completed
-      const completionKey = isPre ? 'preSurveyCompleted' : 'postSurveyCompleted';
       const existingSubmission = student[isPre ? 'preSurvey' : 'postSurvey'];
 
       const questionsHtml = this.SURVEY_QUESTIONS.map((q, idx) => `
@@ -178,7 +190,7 @@
         <div class="survey-modal-wrapper">
           <div class="survey-intro-box">
             <p class="text-sm">
-              Participant: <strong>${studentName}</strong> <span class="text-muted">(${student.participantId})</span>
+              Participant: <strong>${escapedText(studentName)}</strong> <span class="text-muted">(${escapedText(student.participantId)})</span>
             </p>
             <p class="text-xs text-muted margin-top-xs">
               ${isPre
@@ -195,7 +207,7 @@
                 <span class="q-number">6</span>
                 <strong>Reflective Feedback:</strong> ${qualitativePrompt}
               </label>
-              <textarea id="survey-qualitative-input" class="survey-textarea" rows="3" placeholder="${qualitativePlaceholder}" required></textarea>
+              <textarea id="survey-qualitative-input" maxlength="2000" class="survey-textarea" rows="3" placeholder="${qualitativePlaceholder}" required></textarea>
             </div>
 
             <div class="margin-top-md text-right flex-between-actions">
@@ -213,6 +225,7 @@
       // Pre-fill existing answers if reviewing
       if (existingSubmission && existingSubmission.answers) {
         Object.entries(existingSubmission.answers).forEach(([qId, val]) => {
+          if (!this.SURVEY_QUESTIONS.some(q => q.id === qId) || ![1, 2, 3, 4, 5].includes(val)) return;
           const btn = document.querySelector(`.emoji-rating-grid[data-question="${qId}"] .emoji-btn[data-value="${val}"]`);
           if (btn) btn.classList.add('selected');
         });
@@ -271,7 +284,7 @@
           })
           .catch((err) => {
             console.error('Survey save error:', err);
-            alert('Your survey was saved to your browser session. Cloud sync will retry automatically.');
+            alert('Your survey is saved on this device. Reopen it and submit again to retry cloud saving.');
             this.closeModal();
             this.renderAnalyticsCharts();
           });
@@ -306,18 +319,14 @@
       } else {
         student.postSurvey = surveyRecord;
         student.postSurveyCompleted = true;
-        this.unlockBadge('pathway-master');
+        if (!student.unlockedBadges.includes('pathway-master')) {
+          student.unlockedBadges.push('pathway-master');
+          this.showBadgeNotification('pathway-master');
+        }
       }
       this.saveStudentData(student);
 
-      // 2. Append to local legacy aggregate store
-      try {
-        const rawSurveys = JSON.parse(localStorage.getItem(SURVEY_STORAGE_KEY) || '[]');
-        rawSurveys.push(surveyRecord);
-        localStorage.setItem(SURVEY_STORAGE_KEY, JSON.stringify(rawSurveys));
-      } catch (e) {
-        console.warn('Could not write to local survey collection', e);
-      }
+      if (adminPreview) return Promise.resolve(surveyRecord);
 
       // 3. Persist to Firebase
       if (window.FirebaseSync && typeof window.FirebaseSync.saveSurveySubmission === 'function') {
@@ -355,7 +364,7 @@
 
           <div class="cert-body">
             <p class="cert-intro">This certificate is awarded to</p>
-            <div class="certificate-student-name">${studentName}</div>
+            <div class="certificate-student-name">${escapedText(studentName)}</div>
             <p class="cert-text">
               for actively exploring career pathways, demonstrating hands-on curiosity, and developing practical competencies across foundational digital, creative, financial, and leadership disciplines.
             </p>
@@ -685,7 +694,9 @@
       const barCanvas = document.getElementById('surveyBarChart');
       if (!pieCanvas || !barCanvas) return;
 
-      const rawSurveys = JSON.parse(localStorage.getItem(SURVEY_STORAGE_KEY) || '[]');
+      if (adminPreview) return;
+      const student = this.getStudentData();
+      const rawSurveys = [student.preSurvey, student.postSurvey].filter(Boolean);
       const preSurveys = rawSurveys.filter(s => s.type === 'pre');
       const postSurveys = rawSurveys.filter(s => s.type === 'post');
 
@@ -725,7 +736,7 @@
           data: {
             labels: areas.map(a => a.label),
             datasets: [{
-              data: interestDistribution.some(v => v > 0) ? interestDistribution : [1, 1, 1, 1, 1],
+              data: interestDistribution,
               backgroundColor: ['#6366F1', '#EC4899', '#10B981', '#F59E0B', '#8B5CF6'],
               borderColor: '#1E1B4B',
               borderWidth: 2

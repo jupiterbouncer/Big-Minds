@@ -1,388 +1,251 @@
-/**
- * Big Minds 2.0 — Production Realtime Firebase Sync Engine
- * Handles Realtime Database bi-directional sync, anonymous auth,
- * participant identity, quiz submissions, pre/post surveys, and planner state.
- *
- * Designed to work with live Firebase RTDB rules under service_project_plan
- * with multi-participant isolation and non-destructive merges.
- */
-
+/* Big Minds uses a separate Firebase Auth session for the coordinator dashboard. */
 (function (window) {
   'use strict';
 
-  // Base path permitted by live RTDB security rules
-  const PARTICIPANTS_PATH = 'service_project_plan/participants';
+  const PARTICIPANTS = 'participantSessions';
+  const LEGACY_PARTICIPANTS = 'service_project_plan/participants';
+  const safeId = /^[A-Za-z0-9_-]{1,100}$/;
+  const planSections = [
+    'projectMeta', 'targetClass', 'mentorshipAreas', 'visitSchedule', 'workshops',
+    'teamRoles', 'budgetItems', 'assessment', 'handoverChecklist', 'sustainability', 'budgetMeta'
+  ];
+
+  function participantRows(source, records) {
+    return Object.fromEntries(Object.entries(records || {})
+      .filter(([, record]) => record && typeof record === 'object')
+      .map(([key, record]) => [
+        source + '/' + key,
+        { ...record, participantId: record.participantId || key, recordSource: source }
+      ]));
+  }
 
   window.FirebaseSync = {
-    db: null,
-    auth: null,
-    currentUser: null,
     isInitialized: false,
+    isAdmin: false,
     isConnected: false,
-    pendingRemoteData: null,
-    pushDebounceTimer: null,
 
     init() {
-      const config = window.FIREBASE_CONFIG;
-
-      // 1. Check if core Firebase SDK loaded
-      if (typeof firebase === 'undefined') {
-        console.warn('⚠️ Firebase Core SDK not loaded. Operating in LocalStorage mode.');
-        this.updateStatusUI('local', '🟠 Local Storage Only');
+      if (this.isInitialized) return;
+      const sdk = window.firebase;
+      if (!sdk?.auth || !sdk?.database || !window.FIREBASE_CONFIG) {
+        this.updateStatusUI('local', 'Cloud services unavailable');
         return;
       }
 
-      // 2. Check if Realtime Database SDK loaded
-      if (typeof firebase.database !== 'function') {
-        console.error('❌ Firebase Database SDK missing. firebase-database-compat.js failed to load.');
-        this.updateStatusUI('error', '🔴 Database SDK Missing');
-        return;
-      }
-
-      // 3. Validate Configuration
-      if (!config || !config.apiKey || !config.databaseURL || config.apiKey.includes('YOUR_API_KEY')) {
-        console.warn('⚠️ Firebase Configuration incomplete. Operating in LocalStorage mode.');
-        this.updateStatusUI('local', '🟠 Local Storage Only');
-        return;
-      }
-
-      // Sanitize databaseURL
-      config.databaseURL = String(config.databaseURL).trim();
-
+      this.adminPage = Boolean(document.getElementById('admin-auth-form'));
+      const name = this.adminPage ? 'bigminds-admin' : '[DEFAULT]';
       try {
-        if (!firebase.apps.length) {
-          firebase.initializeApp(config);
-        }
-        this.db = firebase.database();
-
-        // Optional Anonymous Authentication (if enabled on Firebase project)
-        if (typeof firebase.auth === 'function') {
-          try {
-            this.auth = firebase.auth();
-            this.auth.signInAnonymously().then((userCredential) => {
-              this.currentUser = userCredential.user;
-              console.log('🔒 Firebase Anonymous Session active:', this.currentUser.uid);
-            }).catch((authErr) => {
-              console.log('ℹ️ Operating in direct RTDB connection mode:', authErr.message);
-            });
-          } catch (e) {
-            console.log('ℹ️ Auth initialization deferred');
-          }
+        this.app = sdk.apps.find(app => app.name === name) ||
+          (this.adminPage ? sdk.initializeApp(window.FIREBASE_CONFIG, name) : sdk.initializeApp(window.FIREBASE_CONFIG));
+        this.auth = this.app.auth();
+        this.db = this.app.database();
+        // Test harnesses on loopback configure emulators before application scripts run.
+        const ports = window.BIG_MINDS_EMULATORS;
+        if (ports && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+          if (ports.auth) this.auth.useEmulator('http://127.0.0.1:' + ports.auth, { disableWarnings: true });
+          if (ports.database) this.db.useEmulator('127.0.0.1', ports.database);
         }
 
         this.isInitialized = true;
+        this.db.ref('.info/connected').on('value', snap => {
+          this.isConnected = snap.val() === true;
+          if (!this.isConnected) this.updateStatusUI('local', 'Offline');
+        });
+        if (this.adminPage) {
+          this.auth.onIdTokenChanged(user => this.checkAdmin(user));
+        } else {
+          this.identityReady = new Promise((resolve, reject) => {
+            const stop = this.auth.onAuthStateChanged(user => {
+              stop();
+              resolve(user);
+            }, reject);
+          });
+          window.addEventListener('bigminds:sessionReset', () => this.resetStudentIdentity());
+        }
+      } catch (error) {
+        this.updateStatusUI('error', 'Cloud setup failed');
+        console.error('Firebase setup failed', error.code || error.message);
+      }
+    },
 
-        // Monitor Realtime Connection State
-        this.db.ref('.info/connected').on('value', (snap) => {
-          if (snap.val() === true) {
-            this.isConnected = true;
-            this.updateStatusUI('connected', '🟢 Cloud Synced');
-            console.log('🔥 Firebase Realtime Database connected.');
-          } else {
-            this.isConnected = false;
-            this.updateStatusUI('local', '🟠 Disconnected (Local Mode)');
+    async checkAdmin(user) {
+      let allowed = false;
+      try {
+        if (user) allowed = (await user.getIdTokenResult()).claims.admin === true;
+      } catch {
+        this.updateStatusUI('error', 'Could not verify administrator access');
+      }
+      if (user !== this.auth.currentUser) return;
+      this.isAdmin = allowed;
+      window.dispatchEvent(new CustomEvent('bigminds:adminChanged', { detail: { isAdmin: allowed, user } }));
+    },
+
+    resetStudentIdentity() {
+      if (!this.auth || this.adminPage) return;
+      const ready = this.studentSignIn || this.identityReady;
+      this.studentSignIn = null;
+      this.identityReady = Promise.resolve(ready).catch(() => null).then(() => this.auth.signOut());
+    },
+
+    async studentUser() {
+      this.init();
+      if (!this.isInitialized || this.adminPage) throw new Error('Cloud saving is unavailable for this session.');
+      await this.identityReady;
+      if (!this.auth.currentUser) {
+        if (!this.studentSignIn) {
+          this.studentSignIn = this.auth.signInAnonymously().finally(() => { this.studentSignIn = null; });
+        }
+        await this.studentSignIn;
+      }
+      const user = this.auth.currentUser;
+      if (!user?.isAnonymous) throw new Error('Student access requires an anonymous Firebase session.');
+      return user;
+    },
+
+    async updateParticipant(id, fields) {
+      if (!safeId.test(id)) throw new Error('Invalid participant ID');
+      const user = await this.studentUser();
+      // Include identity in every atomic write: quiz or survey may be the first event.
+      await this.db.ref(PARTICIPANTS + '/' + id).update({
+        ...fields, authUid: user.uid, participantId: id, updatedAt: new Date().toISOString()
+      });
+      return fields;
+    },
+
+    saveParticipant(data) {
+      const fields = {
+        displayName: String(data.displayName || data.studentName || 'Explorer').slice(0, 100),
+        selectedCurrency: data.selectedCurrency || 'NGN',
+        sessionStatus: 'active'
+      };
+      if (data.createdDate || data.createdAt) fields.createdAt = data.createdDate || data.createdAt;
+      return this.updateParticipant(data.participantId, fields);
+    },
+
+    saveQuizSubmission(id, quiz) {
+      return this.updateParticipant(id, { quiz: {
+        answers: quiz.answers || {}, scores: quiz.scores || {},
+        preferredAreas: quiz.preferredAreas || [], completedAt: new Date().toISOString(),
+        quizVersion: quiz.quizVersion || '2.0'
+      } });
+    },
+
+    saveSurveySubmission(id, type, survey) {
+      if (!['pre', 'post'].includes(type)) return Promise.reject(new Error('Unknown survey type'));
+      return this.updateParticipant(id, { [type + 'Survey']: {
+        type, answers: survey.answers || {}, score: survey.score, qualitative: survey.qualitative || '',
+        completedAt: survey.timestamp || new Date().toISOString(), surveyVersion: survey.surveyVersion || '2.0',
+        interests: survey.interests || []
+      } });
+    },
+
+    savePathwayProgress(id, progress) {
+      return this.updateParticipant(id, { pathwayProgress: {
+        exploredNodes: progress.exploredNodes || [], completedActivities: progress.completedActivities || [],
+        unlockedBadges: progress.unlockedBadges || [], lastActivityAt: new Date().toISOString()
+      } });
+    },
+
+    saveModuleProgress(id, modules) {
+      const fields = {};
+      for (const [slug, state] of Object.entries(modules || {})) {
+        if (!safeId.test(slug) || !state) continue;
+        const prefix = 'moduleProgress/' + slug + '/';
+        for (const key of ['completedStages', 'practiceCompleted', 'confidenceRating', 'lastStage']) {
+          if (state[key] !== undefined) fields[prefix + key] = state[key];
+        }
+        for (const key of ['practiceNote', 'reflectionNote']) {
+          if (typeof state[key] === 'string') fields[prefix + key] = state[key].slice(0, 2000);
+        }
+        for (const key of ['quizAnswers', 'resources']) {
+          for (const [itemId, value] of Object.entries(state[key] || {})) {
+            if (safeId.test(itemId)) fields[prefix + key + '/' + itemId] = value;
           }
-        });
-
-        // Start Realtime Data Listener for planner
-        this.listenForRemotePlannerUpdates();
-
-      } catch (err) {
-        console.error('💥 Firebase Initialization Error:', err);
-        this.updateStatusUI('error', '🔴 Cloud Init Error');
+        }
+        fields[prefix + 'updatedAt'] = new Date().toISOString();
       }
+      return Object.keys(fields).length ? this.updateParticipant(id, fields) : Promise.resolve();
     },
 
-    /* ==========================================================================
-       PARTICIPANT RECORD PERSISTENCE
-       ========================================================================== */
-
-    /**
-     * Creates or updates a participant document in Firebase RTDB
-     */
-    saveParticipant(participantData) {
-      if (!participantData || !participantData.participantId) return Promise.reject(new Error('Missing participantId'));
-
-      const id = participantData.participantId;
-      const cleanData = {
-        participantId: id,
-        displayName: participantData.displayName || participantData.studentName || 'Explorer',
-        selectedCurrency: participantData.selectedCurrency || 'NGN',
-        createdAt: participantData.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        sessionStatus: participantData.sessionStatus || 'active'
-      };
-
-      if (this.currentUser && this.currentUser.uid) {
-        cleanData.authUid = this.currentUser.uid;
-      }
-
-      if (!this.isInitialized || !this.db) {
-        return Promise.resolve(cleanData);
-      }
-
-      return this.db.ref(`${PARTICIPANTS_PATH}/${id}`).update(cleanData)
-        .then(() => {
-          this.updateStatusUI('connected', '🟢 Cloud Synced');
-          return cleanData;
-        })
-        .catch((err) => {
-          console.error('❌ Failed to save participant to Firebase:', err.message);
-          this.updateStatusUI('error', '🔴 Sync Error');
-          throw err;
-        });
+    saveCurrencyPreference(id, code) {
+      return this.updateParticipant(id, { selectedCurrency: code });
     },
 
-    /**
-     * Persists quiz responses, scores, top interest areas, and timestamp
-     */
-    saveQuizSubmission(participantId, quizData) {
-      if (!participantId || !quizData) return Promise.reject(new Error('Missing parameters'));
-
-      const payload = {
-        answers: quizData.answers || {},
-        scores: quizData.scores || {},
-        preferredAreas: quizData.preferredAreas || [],
-        completedAt: new Date().toISOString(),
-        quizVersion: quizData.quizVersion || '2.0'
-      };
-
-      if (!this.isInitialized || !this.db) {
-        return Promise.resolve(payload);
-      }
-
-      return this.db.ref(`${PARTICIPANTS_PATH}/${participantId}/quiz`).set(payload)
-        .then(() => {
-          this.db.ref(`${PARTICIPANTS_PATH}/${participantId}/updatedAt`).set(new Date().toISOString());
-          this.updateStatusUI('connected', '🟢 Cloud Synced');
-          return payload;
-        })
-        .catch((err) => {
-          console.error('❌ Failed to save quiz to Firebase:', err.message);
-          throw err;
-        });
-    },
-
-    /**
-     * Persists pre-programme or post-programme survey
-     */
-    saveSurveySubmission(participantId, surveyType, surveyData) {
-      if (!participantId || !surveyType || !surveyData) return Promise.reject(new Error('Missing parameters'));
-
-      const typeKey = surveyType === 'post' ? 'postSurvey' : 'preSurvey';
-      const payload = {
-        type: surveyType,
-        answers: surveyData.answers || {},
-        score: surveyData.score || 0,
-        qualitative: surveyData.qualitative || '',
-        completedAt: new Date().toISOString(),
-        surveyVersion: surveyData.surveyVersion || '2.0',
-        interests: surveyData.interests || []
-      };
-
-      if (!this.isInitialized || !this.db) {
-        return Promise.resolve(payload);
-      }
-
-      return this.db.ref(`${PARTICIPANTS_PATH}/${participantId}/${typeKey}`).set(payload)
-        .then(() => {
-          this.db.ref(`${PARTICIPANTS_PATH}/${participantId}/updatedAt`).set(new Date().toISOString());
-          this.updateStatusUI('connected', '🟢 Cloud Synced');
-          return payload;
-        })
-        .catch((err) => {
-          console.error('❌ Failed to save survey to Firebase:', err.message);
-          throw err;
-        });
-    },
-
-    /**
-     * Saves pathway exploration progress (explored nodes, completed activities)
-     */
-    savePathwayProgress(participantId, progressData) {
-      if (!participantId || !progressData) return Promise.reject(new Error('Missing parameters'));
-
-      const payload = {
-        exploredNodes: progressData.exploredNodes || [],
-        completedActivities: progressData.completedActivities || [],
-        unlockedBadges: progressData.unlockedBadges || [],
-        lastActivityAt: new Date().toISOString()
-      };
-
-      if (!this.isInitialized || !this.db) {
-        return Promise.resolve(payload);
-      }
-
-      return this.db.ref(`${PARTICIPANTS_PATH}/${participantId}/pathwayProgress`).set(payload)
-        .then(() => {
-          this.db.ref(`${PARTICIPANTS_PATH}/${participantId}/updatedAt`).set(new Date().toISOString());
-          return payload;
-        })
-        .catch((err) => {
-          console.error('❌ Failed to save pathway progress:', err.message);
-        });
-    },
-
-    /**
-     * Saves six-stage mentorship module progress & reflections safely
-     */
-    saveModuleProgress(participantId, moduleProgress) {
-      if (!participantId || !moduleProgress) return Promise.resolve({});
-
-      const sanitized = {};
-      Object.entries(moduleProgress).forEach(([slug, state]) => {
-        if (!state || typeof state !== 'object') return;
-        sanitized[slug] = {
-          completedStages: Array.isArray(state.completedStages) ? state.completedStages : [],
-          practiceCompleted: Boolean(state.practiceCompleted),
-          practiceNote: String(state.practiceNote || '').slice(0, 1000),
-          reflectionNote: String(state.reflectionNote || '').slice(0, 1000),
-          confidenceRating: state.confidenceRating || null,
-          lastStage: state.lastStage || 'discover',
-          updatedAt: new Date().toISOString()
+    subscribeToParticipants(callback, onError) {
+      if (!this.isAdmin) throw new Error('Administrator access required.');
+      const results = {};
+      const unsubscribers = [LEGACY_PARTICIPANTS, PARTICIPANTS].map(path => {
+        const ref = this.db.ref(path);
+        const listener = snap => {
+          if (!this.isAdmin) return;
+          results[path] = participantRows(path === PARTICIPANTS ? 'current' : 'historical', snap.val());
+          if (Object.keys(results).length === 2) callback(Object.assign({}, ...Object.values(results)));
         };
+        ref.on('value', listener, onError);
+        return () => ref.off('value', listener);
       });
-
-      if (!this.isInitialized || !this.db) {
-        return Promise.resolve(sanitized);
-      }
-
-      return this.db.ref(`${PARTICIPANTS_PATH}/${participantId}/moduleProgress`).set(sanitized)
-        .then(() => {
-          this.db.ref(`${PARTICIPANTS_PATH}/${participantId}/updatedAt`).set(new Date().toISOString());
-          return sanitized;
-        })
-        .catch((err) => {
-          console.error('❌ Failed to save module progress:', err.message);
-        });
+      return () => unsubscribers.forEach(stop => stop());
     },
 
-    /**
-     * Updates currency preference
-     */
-    saveCurrencyPreference(participantId, currencyCode) {
-      if (!participantId || !currencyCode) return Promise.resolve();
-      if (!this.isInitialized || !this.db) return Promise.resolve();
-
-      return this.db.ref(`${PARTICIPANTS_PATH}/${participantId}`).update({
-        selectedCurrency: currencyCode,
-        updatedAt: new Date().toISOString()
-      }).catch((err) => {
-        console.warn('Could not update participant currency:', err.message);
-      });
+    async fetchParticipantsOnce() {
+      if (!this.isAdmin) throw new Error('Administrator access required.');
+      const [historical, current] = await Promise.all(
+        [LEGACY_PARTICIPANTS, PARTICIPANTS].map(path => this.db.ref(path).once('value'))
+      );
+      return Object.assign({}, participantRows('historical', historical.val()), participantRows('current', current.val()));
     },
-
-    /**
-     * Administrator: Fetch all participants once or subscribe
-     */
-    subscribeToParticipants(callback) {
-      if (!this.isInitialized || !this.db) {
-        if (typeof callback === 'function') callback({});
-        return () => {};
-      }
-
-      const ref = this.db.ref(PARTICIPANTS_PATH);
-      const listener = (snapshot) => {
-        const val = snapshot.val() || {};
-        if (typeof callback === 'function') callback(val);
-      };
-
-      ref.on('value', listener, (err) => {
-        console.error('❌ Error reading participants:', err);
-      });
-
-      return () => ref.off('value', listener);
-    },
-
-    fetchParticipantsOnce() {
-      if (!this.isInitialized || !this.db) return Promise.resolve({});
-      return this.db.ref(PARTICIPANTS_PATH).once('value').then(snap => snap.val() || {});
-    },
-
-    /* ==========================================================================
-       PLANNER ENGINE (SERVICE PROJECT PLAN)
-       ========================================================================== */
 
     syncToRemote(data) {
-      if (!this.isInitialized || !this.db) return;
-
-      if (this.pushDebounceTimer) clearTimeout(this.pushDebounceTimer);
-
-      this.updateStatusUI('syncing', '🟡 Syncing...');
-
-      // Prepare clean data omitting participants to prevent overwriting student records
-      const cleanData = { ...data };
-      delete cleanData.participants;
-
-      this.pushDebounceTimer = setTimeout(() => {
-        this.db.ref('service_project_plan').update(cleanData)
-          .then(() => {
-            if (this.isConnected) {
-              this.updateStatusUI('connected', '🟢 Cloud Synced');
-            }
-          })
-          .catch((err) => {
-            console.error('❌ Firebase Write Error:', err.message);
-            if (err.message && err.message.includes('PERMISSION_DENIED')) {
-              this.updateStatusUI('error', '🔴 RTDB Rules Locked');
-            } else {
-              this.updateStatusUI('error', '🔴 Sync Write Error');
-            }
-          });
+      if (!this.isAdmin) return;
+      clearTimeout(this.pushDebounceTimer);
+      const cleanData = Object.fromEntries(planSections.filter(key => data[key] !== undefined).map(key => [key, data[key]]));
+      if (cleanData.projectMeta) {
+        cleanData.projectMeta = { ...cleanData.projectMeta };
+        delete cleanData.projectMeta.adminPasskey;
+      }
+      this.updateStatusUI('syncing', 'Saving programme plan…');
+      this.pushDebounceTimer = setTimeout(async () => {
+        if (!this.isAdmin) return;
+        try {
+          await this.db.ref('service_project_plan').update(cleanData);
+          this.updateStatusUI('connected', 'Programme plan saved');
+        } catch {
+          this.updateStatusUI('error', 'Cloud save failed. Export the plan to keep a copy.');
+        }
       }, 300);
     },
 
     listenForRemotePlannerUpdates() {
-      if (!this.isInitialized || !this.db) return;
-
-      this.db.ref('service_project_plan').on('value', (snapshot) => {
-        const remoteData = snapshot.val();
-        if (this.isConnected) this.updateStatusUI('connected', '🟢 Cloud Synced');
-        if (!remoteData || typeof remoteData !== 'object') return;
-
-        // Strip participants sub-tree before handing to planner
-        const plannerData = { ...remoteData };
-        delete plannerData.participants;
-
-        const modalOverlay = document.getElementById('planner-modal-overlay');
-        const isModalOpen = modalOverlay && !modalOverlay.classList.contains('hidden');
-
-        if (isModalOpen) {
-          this.pendingRemoteData = plannerData;
-        } else if (typeof window.updatePlanDataFromRemote === 'function') {
-          window.updatePlanDataFromRemote(plannerData);
+      if (!this.isAdmin) return () => {};
+      const ref = this.db.ref('service_project_plan');
+      const listener = snap => {
+        if (!this.isAdmin) return;
+        const sections = {};
+        for (const key of planSections) {
+          if (snap.hasChild(key)) sections[key] = snap.child(key).val();
         }
-      }, (err) => {
-        console.error('❌ Firebase Read Error:', err.message);
-        if (err.message && err.message.includes('PERMISSION_DENIED')) {
-          this.updateStatusUI('error', '🔴 RTDB Rules Locked');
-        } else {
-          this.updateStatusUI('error', '🔴 Sync Read Error');
-        }
-      });
+        if (!Object.keys(sections).length) return;
+        const modal = document.getElementById('planner-modal-overlay');
+        if (modal && !modal.classList.contains('hidden')) this.pendingRemoteData = sections;
+        else window.updatePlanDataFromRemote?.(sections);
+      };
+      ref.on('value', listener, () => this.updateStatusUI('error', 'Programme plan unavailable'));
+      return () => ref.off('value', listener);
     },
 
     applyPendingUpdate() {
-      if (this.pendingRemoteData && typeof window.updatePlanDataFromRemote === 'function') {
-        window.updatePlanDataFromRemote(this.pendingRemoteData);
-        this.pendingRemoteData = null;
-        if (this.isConnected) {
-          this.updateStatusUI('connected', '🟢 Cloud Synced');
-        }
-      }
+      if (this.isAdmin && this.pendingRemoteData) window.updatePlanDataFromRemote?.(this.pendingRemoteData);
+      this.pendingRemoteData = null;
     },
 
     updateStatusUI(state, text) {
       const badge = document.getElementById('save-indicator');
       if (badge) {
-        badge.className = 'save-status-badge';
-        badge.classList.add(`sync-${state}`);
+        badge.className = 'save-status-badge sync-' + state;
         badge.textContent = text;
       }
     }
   };
 
-  document.addEventListener('DOMContentLoaded', () => {
-    window.FirebaseSync.init();
-  });
+  document.addEventListener('DOMContentLoaded', () => window.FirebaseSync.init());
 })(window);

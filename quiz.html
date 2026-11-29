@@ -146,6 +146,7 @@
         const session = window.BigMindsSession ? window.BigMindsSession.get() : {};
         const name = session.displayName || session.alias || 'Explorer';
 
+        const escape = window.BigMindsUI.escapeHtml;
         const cardsHtml = topInterests.map((tag, idx) => {
           const slug = window.getMentorshipSlugByInterestTag ? window.getMentorshipSlugByInterestTag(tag) : 'programming';
           const mod = window.getMentorshipModuleBySlug ? window.getMentorshipModuleBySlug(slug) : null;
@@ -153,19 +154,19 @@
             <div class="bg-[#FDFBF7] rounded-2xl border-2 border-[#1E1B4B] p-4 sm:p-5 shadow-[3px_3px_0px_#1E1B4B] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div class="flex items-start gap-3">
                 <div class="w-12 h-12 rounded-2xl ${mod ? mod.theme.badgeBg : 'bg-indigo-100'} border-2 border-[#1E1B4B] flex items-center justify-center text-2xl shrink-0">
-                  ${mod ? mod.icon : '✨'}
+                  ${mod ? escape(mod.icon) : '✨'}
                 </div>
                 <div>
                   <span class="text-[10px] font-black uppercase bg-amber-300 text-[#1E1B4B] px-2 py-0.5 rounded border border-[#1E1B4B]">
                     Match #${idx + 1}
                   </span>
-                  <h3 class="text-base sm:text-lg font-black text-[#1E1B4B] mt-1">${mod ? mod.title : tag}</h3>
-                  <p class="text-xs text-slate-600 font-medium mt-0.5">${mod ? mod.summary : ''}</p>
+                  <h3 class="text-base sm:text-lg font-black text-[#1E1B4B] mt-1">${escape(mod ? mod.title : tag)}</h3>
+                  <p class="text-xs text-slate-600 font-medium mt-0.5">${mod ? escape(mod.summary) : ''}</p>
                 </div>
               </div>
-              <a href="module.html?area=${slug}"
+              <a href="${mod ? 'module.html?area=' + encodeURIComponent(mod.slug) : 'mentorship.html'}"
                  class="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl bg-[#1E1B4B] hover:bg-indigo-900 text-white font-black text-xs border-2 border-[#1E1B4B] shadow-[2px_2px_0px_#F59E0B] shrink-0">
-                <span>Start Module</span>
+                <span>${mod ? 'Start module' : 'Explore areas'}</span>
                 <span>→</span>
               </a>
             </div>
@@ -178,7 +179,7 @@
               ✨ Exploratory Results Ready
             </span>
             <h2 class="text-xl sm:text-2xl font-black text-[#1E1B4B] mt-2 font-heading">
-              ${name}’s Recommended Mentorship Tracks
+              ${escape(name)}’s Recommended Mentorship Tracks
             </h2>
             <p class="text-xs sm:text-sm text-slate-700 font-medium mt-1">
               These tracks align closely with what excites you right now—jump straight into any module below or explore them on the Pathway Map. Remember, you are welcome to explore all five areas!
@@ -195,7 +196,7 @@
             </button>
             <div class="flex flex-col sm:flex-row gap-2">
               <a href="mentorship.html" class="px-4 py-3 rounded-xl bg-white hover:bg-amber-100 text-[#1E1B4B] font-black text-xs border-2 border-[#1E1B4B] text-center">
-                📚 Compare All 5 Areas
+                📚 Compare mentorship areas
               </a>
               <a href="explore.html?fromQuiz=true" class="px-5 py-3 rounded-xl bg-amber-300 hover:bg-amber-400 text-[#1E1B4B] font-black text-xs border-2 border-[#1E1B4B] shadow-[3px_3px_0px_#1E1B4B] text-center">
                 🧭 Open Highlighted Pathway Map →
@@ -245,15 +246,7 @@
         const topInterests = sorted.slice(0, 3).map(entry => entry[0]);
 
         // Load existing session via unified helper
-        let session = {};
-        try {
-          const saved = localStorage.getItem('bigminds_student_session');
-          if (saved) session = JSON.parse(saved);
-        } catch (err) {}
-
-        if (!session.participantId) {
-          session.participantId = 'bm_part_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 5);
-        }
+        const session = window.BigMindsSession.get();
 
         session.activeInterests = topInterests;
         if (!Array.isArray(session.unlockedBadges)) session.unlockedBadges = [];
@@ -261,14 +254,10 @@
           session.unlockedBadges.push('curiosity-pioneer');
         }
 
-        if (window.BigMindsSession) {
-          window.BigMindsSession.save({
-            activeInterests: topInterests,
-            unlockedBadges: session.unlockedBadges
-          });
-        } else {
-          localStorage.setItem('bigminds_student_session', JSON.stringify(session));
-        }
+        window.BigMindsSession.save({
+          activeInterests: topInterests,
+          unlockedBadges: session.unlockedBadges
+        });
 
         // Persist to Firebase RTDB
         if (window.FirebaseSync && typeof window.FirebaseSync.saveQuizSubmission === 'function') {

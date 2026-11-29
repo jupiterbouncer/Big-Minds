@@ -7,8 +7,8 @@
  * 4. Public Speaking (`public-speaking`)
  * 5. Entrepreneurship (`entrepreneurship`)
  *
- * Adding new videos, presentations, handouts, or resources simply requires updating
- * the `watch.videos` or `learn.resources` arrays below without duplicating HTML.
+ * Adding new videos, presentations, handouts, or examples requires placing the
+ * file under `content/<area>/<kind>/` and updating the corresponding entries below.
  */
 
 (function (window) {
@@ -146,13 +146,15 @@
         ],
         resources: [
           {
-            title: 'Web Architecture & HTML/CSS Quick Reference Slides',
+            id: 'prog-slides-building-websites',
+            title: 'Building Websites in the Age of AI',
             format: 'PPTX',
-            description: 'Workshop presentation covering core HTML tags, CSS styling properties, and mobile layout basics.',
-            url: '',
-            status: 'pending'
+            description: '8-slide session deck covering HTML tags, CSS rules, Python basics, and how AI tools complement core coding logic.',
+            url: 'content/programming/slides/building-websites-in-the-age-of-ai.pptx',
+            status: 'ready'
           },
           {
+            id: 'prog-worksheet-webpage',
             title: 'First Personal Webpage Worksheet & Tag Cheat Sheet',
             format: 'PDF',
             description: 'Printable guide with starter HTML templates for offline practice.',
@@ -344,6 +346,40 @@
         ],
         resources: [
           {
+            id: 'design-example-brainstorm',
+            title: 'Greeting Card Brainstorm Board',
+            format: 'PDF',
+            description: 'One-page design process board showing visual references, a colour palette, and a starburst layout in progress.',
+            url: 'content/graphic-design/examples/greeting-card-brainstorm.pdf',
+            status: 'ready'
+          },
+          {
+            id: 'design-example-greeting-final',
+            title: 'Finished Greeting Card Composition',
+            format: 'PDF',
+            description: 'Finished one-page greeting card combining geometric colour blocks with script lettering—compare with the brainstorm board.',
+            url: 'content/graphic-design/examples/greeting-card-final.pdf',
+            status: 'ready'
+          },
+          {
+            id: 'design-example-lettering-study',
+            title: 'Holiday Lettering & Reference Study',
+            format: 'PDF',
+            description: 'One-page comparison of a visual reference and isolated black letterforms.',
+            url: 'content/graphic-design/examples/holiday-lettering-study.pdf',
+            status: 'ready'
+          },
+          {
+            id: 'design-example-holiday-poster',
+            title: 'Finished Holiday Poster Example',
+            format: 'PNG',
+            description: '1414 × 2000 finished poster with angled green type, a light background, and a photographic border (3.97 MiB — opens on demand).',
+            alt: 'Finished holiday poster combining angled green display typography, cream background, and photographic frame',
+            url: 'content/graphic-design/examples/holiday-poster.png',
+            status: 'ready'
+          },
+          {
+            id: 'design-slides-brand-identity',
             title: 'Visual Communication & Brand Identity Deck',
             format: 'PPTX',
             description: 'Slide examples demonstrating poster contrast, typography pairings, and layout grids.',
@@ -351,6 +387,7 @@
             status: 'pending'
           },
           {
+            id: 'design-checklist-contrast',
             title: 'Poster Grid & Colour Contrast Checklist',
             format: 'PDF',
             description: 'Printable 1-page reference card for student design reviews.',
@@ -542,13 +579,15 @@
         ],
         resources: [
           {
-            title: 'Student Budgeting & Financial Discipline Slides',
+            id: 'fin-slides-mentorship',
+            title: 'Financial Literacy Mentorship Slides',
             format: 'PPTX',
-            description: 'Session deck walking through needs vs wants, savings targets, and student scenarios.',
-            url: '',
-            status: 'pending'
+            description: '11-slide presentation covering needs vs. wants, earning, saving goals, and a practical weekly budgeting activity.',
+            url: 'content/financial-literacy/slides/financial-literacy-mentorship.pptx',
+            status: 'ready'
           },
           {
+            id: 'fin-worksheet-tracker',
             title: '7-Day Personal Cash Flow Tracker Sheet',
             format: 'PDF',
             description: 'Printable weekly tracker table for logging daily expenses and savings progress.',
@@ -740,13 +779,15 @@
         ],
         resources: [
           {
-            title: 'Persuasive Speaking & Pitch Architecture Slides',
+            id: 'speak-slides-teens',
+            title: 'Speak Up: Public Speaking for Teens',
             format: 'PPTX',
-            description: 'Workshop slides covering Hook-Point-Proof-CTA and vocal delivery drills.',
-            url: '',
-            status: 'pending'
+            description: '12-slide presentation on managing nerves, strong openings and closings, pace, body language, and a 60-second speech exercise.',
+            url: 'content/public-speaking/slides/speak-up-public-speaking-for-teens.pptx',
+            status: 'ready'
           },
           {
+            id: 'speak-worksheet-cue-card',
             title: '60-Second Speech Cue Card Template',
             format: 'PDF',
             description: 'Printable outline template for rehearsals and peer feedback.',
@@ -890,12 +931,12 @@
         videos: [
           {
             id: 'ent-vid-1',
-            title: 'Start Small, Test Real: From Everyday Frustration to Lean MVP',
-            duration: '6–8 mins (Planned)',
-            description: 'Real examples of young founders validating demand with a WhatsApp form or sample batch before investing heavily.',
-            type: 'pending',
-            url: '',
-            statusNote: 'Founder case-study video is pending upload. Continue straight to Learn and the Venture Idea Pitch Builder!'
+            title: 'Problem & Stakeholders',
+            duration: '3 min 30 sec',
+            description: 'As you watch, identify the problem, who experiences it and who else is affected. Use those observations to start your venture pitch.',
+            type: 'local',
+            url: 'content/entrepreneurship/videos/problem-and-stakeholders.mp4',
+            sourceUrl: 'https://youtu.be/l4k8ewwlKoU'
           }
         ]
       },
@@ -935,13 +976,15 @@
         ],
         resources: [
           {
-            title: 'Problem Discovery & Lean MVP Slides',
+            id: 'ent-slides-problem-to-pitch',
+            title: 'From Problem to Pitch',
             format: 'PPTX',
-            description: 'Workshop slides on empathy interviews, 5 Whys, MVP scoping, and unit profit checks.',
-            url: '',
-            status: 'pending'
+            description: '9-slide entrepreneurship deck using relatable school examples to teach customer discovery, simple solutions, unit costs, and a testable pitch.',
+            url: 'content/entrepreneurship/slides/from-problem-to-pitch.pptx',
+            status: 'ready'
           },
           {
+            id: 'ent-worksheet-lean-canvas',
             title: 'One-Page Lean Business Idea Canvas',
             format: 'PDF',
             description: 'Printable worksheet to sketch customer segment, cost structure, and MVP test.',
@@ -1053,4 +1096,4 @@
   window.MENTORSHIP_MODULES = MENTORSHIP_MODULES;
   window.getMentorshipModuleBySlug = getMentorshipModuleBySlug;
   window.getMentorshipSlugByInterestTag = getMentorshipSlugByInterestTag;
-})(window);
+})(typeof window === 'undefined' ? module.exports : window);

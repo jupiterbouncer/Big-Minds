@@ -1,81 +1,40 @@
-/**
- * Big Minds 2.0 — Progressive Web App Service Worker
- * Offline Caching & Stale-While-Revalidate Engine (v6)
- */
-
-const CACHE_NAME = 'bigminds-cache-v6';
-
-const STATIC_ASSETS = [
-  './',
-  './index.html',
-  './mentorship.html',
-  './module.html',
-  './explore.html',
-  './quiz.html',
-  './progress.html',
-  './service-project.html',
-  './styles.css',
-  './favicon.svg',
-  './manifest.json',
-  './js/currencyHelper.js',
-  './js/layout.js',
-  './js/mentorshipData.js',
-  './js/moduleApp.js',
-  './js/app.js',
-  './js/canvas.js',
-  './js/pathwaysData.js',
-  './js/plannerData.js',
-  './js/firebaseConfig.js',
-  './js/firebaseSync.js',
-  './js/planner.js',
-  './js/surveysAndBadges.js'
+// Cache only the application shell. Educational media, credentials,
+// private files and third-party requests always bypass Cache Storage.
+const CACHE_NAME = 'bigminds-shell-v8';
+const paths = [
+  '', 'index.html', 'mentorship.html', 'module.html', 'explore.html', 'quiz.html',
+  'progress.html', 'service-project.html', 'styles.css', 'learning.css',
+  'favicon.svg', 'manifest.json', ...['currencyHelper','layout','mentorshipData',
+    'learningStudent','moduleApp','app','canvas',
+    'pathwaysData','plannerData','firebaseConfig','firebaseSync','planner',
+    'surveysAndBadges'].map(name => 'js/' + name + '.js')
 ];
-
-// 1. Install Event — Pre-cache Static Assets
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      console.log('⚡ [Service Worker] Pre-caching static assets for offline use...');
-      return cache.addAll(STATIC_ASSETS);
-    }).then(() => self.skipWaiting())
-  );
-});
-
-// 2. Activate Event — Clean Up Old Caches
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cache) => {
-          if (cache !== CACHE_NAME) {
-            console.log('🧹 [Service Worker] Purging legacy cache:', cache);
-            return caches.delete(cache);
-          }
-        })
-      );
-    }).then(() => self.clients.claim())
-  );
-});
-
-// 3. Fetch Event — Stale-While-Revalidate Strategy
-self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-  if (!event.request.url.startsWith('http')) return;
-
-  event.respondWith(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.match(event.request).then((cachedResponse) => {
-        const fetchPromise = fetch(event.request)
-          .then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              cache.put(event.request, networkResponse.clone());
-            }
-            return networkResponse;
-          })
-          .catch(() => cachedResponse);
-
-        return cachedResponse || fetchPromise;
-      });
-    })
-  );
+const urls = new Set(paths.map(path => new URL(path, self.registration.scope).href));
+self.addEventListener('install', event => event.waitUntil(
+  caches.open(CACHE_NAME).then(cache => cache.addAll([...urls])).then(() => self.skipWaiting())
+));
+self.addEventListener('activate', event => event.waitUntil(
+  caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE_NAME &&
+    /^bigminds-(cache|shell)-/.test(key)).map(key => caches.delete(key)))).then(() => self.clients.claim())
+));
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET' || request.headers.has('Authorization') || request.headers.has('Range')) return;
+  const url = new URL(request.url);
+  if (request.mode === 'navigate') url.search = '';
+  if (!urls.has(url.href)) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    try {
+      const response = await fetch(request);
+      if (response.ok && !response.redirected && !/no-store|private/i.test(response.headers.get('cache-control') || '')) {
+        await cache.put(url.href, response.clone());
+      }
+      return response;
+    } catch (error) {
+      const offline = await cache.match(url.href);
+      if (offline) return offline;
+      throw error;
+    }
+  })());
 });
