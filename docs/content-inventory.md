@@ -35,4 +35,4 @@ Session screenshots contain participant identities. The archived event materials
 
 ## Outstanding resources
 
-Five planned videos, the graphic-design theory deck and five worksheets/checklists await source material. No companion PDF was provided for the four PowerPoint decks.
+Five planned videos, the graphic-design theory deck and five worksheets/checklists await source material. Each PowerPoint deck now has a locally exported PDF companion for on-page slide previews.

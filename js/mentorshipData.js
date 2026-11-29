@@ -151,6 +151,7 @@
             format: 'PPTX',
             description: '8-slide session deck covering HTML tags, CSS rules, Python basics, and how AI tools complement core coding logic.',
             url: 'content/programming/slides/building-websites-in-the-age-of-ai.pptx',
+            previewUrl: 'content/programming/slides/building-websites-in-the-age-of-ai.pdf',
             status: 'ready'
           },
           {
@@ -584,6 +585,7 @@
             format: 'PPTX',
             description: '11-slide presentation covering needs vs. wants, earning, saving goals, and a practical weekly budgeting activity.',
             url: 'content/financial-literacy/slides/financial-literacy-mentorship.pptx',
+            previewUrl: 'content/financial-literacy/slides/financial-literacy-mentorship.pdf',
             status: 'ready'
           },
           {
@@ -784,6 +786,7 @@
             format: 'PPTX',
             description: '12-slide presentation on managing nerves, strong openings and closings, pace, body language, and a 60-second speech exercise.',
             url: 'content/public-speaking/slides/speak-up-public-speaking-for-teens.pptx',
+            previewUrl: 'content/public-speaking/slides/speak-up-public-speaking-for-teens.pdf',
             status: 'ready'
           },
           {
@@ -981,6 +984,7 @@
             format: 'PPTX',
             description: '9-slide entrepreneurship deck using relatable school examples to teach customer discovery, simple solutions, unit costs, and a testable pitch.',
             url: 'content/entrepreneurship/slides/from-problem-to-pitch.pptx',
+            previewUrl: 'content/entrepreneurship/slides/from-problem-to-pitch.pdf',
             status: 'ready'
           },
           {

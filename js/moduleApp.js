@@ -607,7 +607,7 @@
             ${preview ? `
               <details data-resource-preview="${esc(preview)}" data-preview-kind="${image ? 'image' : 'pdf'}"
                 data-preview-title="${esc(resource.alt || resource.title)}">
-                <summary>Preview ${image ? 'image' : 'PDF'}</summary>
+                <summary>Preview ${format === 'PPTX' ? 'slides' : image ? 'image' : 'PDF'}</summary>
                 <div class="learn-preview-mount"></div>
                 <a class="learn-link" href="${esc(preview)}" target="_blank" rel="noopener noreferrer">Open ${image ? 'image' : 'PDF'} in a new tab</a>
               </details>` : ''}
